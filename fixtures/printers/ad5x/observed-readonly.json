@@ -1,0 +1,136 @@
+{
+  "/printer/info": {
+    "result": {
+      "state": "ready",
+      "software_version": "?"
+    }
+  },
+  "/printer/objects/query?print_stats&virtual_sdcard&extruder&heater_bed&zmod_color": {
+    "result": {
+      "eventtime": 67206.955110046,
+      "status": {
+        "print_stats": {
+          "filename": "",
+          "total_duration": 0.0,
+          "print_duration": 0.0,
+          "filament_used": 0.0,
+          "state": "standby",
+          "message": "",
+          "info": {
+            "total_layer": null,
+            "current_layer": null
+          }
+        },
+        "virtual_sdcard": {
+          "file_path": null,
+          "progress": 0.0,
+          "is_active": false,
+          "file_position": 0,
+          "file_size": 0,
+          "channel": 0,
+          "refuelling": false
+        },
+        "extruder": {
+          "temperature": 21.69,
+          "target": 0.0,
+          "power": 0.0,
+          "can_extrude": true,
+          "pressure_advance": 0.03,
+          "smooth_time": 0.04,
+          "motion_queue": null
+        },
+        "heater_bed": {
+          "temperature": 19.63,
+          "target": 0.0,
+          "power": 0.0
+        },
+        "zmod_color": {
+          "ifs": true,
+          "display": true,
+          "color_limit": 4,
+          "valid_types": [
+            "PLA",
+            "ABS",
+            "PETG",
+            "TPU",
+            "PLA-CF",
+            "PETG-CF",
+            "SILK",
+            "?"
+          ],
+          "hidden_types": [],
+          "extruder_sensor": false,
+          "total_tools": 1,
+          "active_tool_id": -1,
+          "slots": [
+            {
+              "ID": "1",
+              "Material": "PLA",
+              "Color": "dark green",
+              "HEX": "067749",
+              "hasFilament": true
+            },
+            {
+              "ID": "2",
+              "Material": "PLA",
+              "Color": "gray",
+              "HEX": "898989",
+              "hasFilament": true
+            },
+            {
+              "ID": "3",
+              "Material": "PLA",
+              "Color": "light blue",
+              "HEX": "75D9F3",
+              "hasFilament": true
+            },
+            {
+              "ID": "4",
+              "Material": "PLA",
+              "Color": "white",
+              "HEX": "FFFFFF",
+              "hasFilament": true
+            }
+          ],
+          "channel": 3
+        }
+      }
+    }
+  },
+  "/server/database/item?namespace=lane_data": {
+    "result": {
+      "namespace": "lane_data",
+      "key": null,
+      "value": {
+        "lane1": {
+          "lane": "0",
+          "material": "PLA",
+          "color": "#067749",
+          "name": "PLA",
+          "spool_id": null
+        },
+        "lane2": {
+          "lane": "1",
+          "material": "PLA",
+          "color": "#898989",
+          "name": "PLA",
+          "spool_id": null
+        },
+        "lane3": {
+          "lane": "2",
+          "material": "PLA",
+          "color": "#75D9F3",
+          "name": "PLA",
+          "spool_id": null
+        },
+        "lane4": {
+          "lane": "3",
+          "material": "PLA",
+          "color": "#FFFFFF",
+          "name": "PLA",
+          "spool_id": null
+        }
+      }
+    }
+  }
+}

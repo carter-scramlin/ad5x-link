@@ -1,0 +1,28 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main, 'feat/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: pip install -r services/api/requirements.txt
+      - run: python -m pytest tests/api -q
+      - run: python -m unittest discover -s tests/worker -v
+      - run: python -m unittest discover -s tests/companion -v
+      - run: python -m unittest discover -s tests/deploy -v
+      - run: npm ci && npm test && npm run build
+        working-directory: apps/web
+      - run: docker build -t ad5x-link:ci .

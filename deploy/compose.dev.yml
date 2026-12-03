@@ -1,0 +1,27 @@
+name: ad5x-link-dev
+services:
+  app:
+    build:
+      context: ..
+    image: ad5x-link:0.1.0-dev.1
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${AD5X_BIND_IP:-127.0.0.1}:${AD5X_PORT:-8393}:8080"
+    environment:
+      AD5X_MODE: ${AD5X_MODE:-mock}
+      AD5X_PRINTER_URL: ${AD5X_PRINTER_URL:-}
+      AD5X_ADMIN_TOKEN: ${AD5X_ADMIN_TOKEN:?Set a strong private bootstrap token}
+      AD5X_DATA_DIR: /data
+    volumes:
+      - app-data:/data
+    read_only: true
+    tmpfs:
+      - "/tmp:size=32m,noexec,nosuid"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 100
+volumes:
+  app-data:

@@ -1,0 +1,22 @@
+[
+  {
+    "width": 360,
+    "overflow": false,
+    "live": true
+  },
+  {
+    "width": 390,
+    "overflow": false,
+    "live": true
+  },
+  {
+    "width": 430,
+    "overflow": false,
+    "live": true
+  },
+  {
+    "width": 1280,
+    "overflow": false,
+    "live": true
+  }
+]
