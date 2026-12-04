@@ -9,6 +9,15 @@ function stalledFetch(){
  }));
  vi.stubGlobal('fetch',fetch);return fetch;
 }
+it('reads an authenticated artifact as a blob without putting the token in its URL',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response('G1 X1 E1')));
+ const blob=await request<Blob>('/slices/test/artifact','test',{},'blob');expect(blob.size).toBe(8);expect(blob.type).toContain('text/plain');
+ expect(fetch).toHaveBeenCalledWith('/api/v1/slices/test/artifact',expect.objectContaining({headers:{Authorization:'Bearer test'}}));
+});
+it('shows a bounded backend error code rather than disguising profile qualification failures',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response('{"detail":{"code":"nozzle_mismatch"}}',{status:422})));
+ await expect(request('/slicing/snapshots','test')).rejects.toThrow('nozzle_mismatch');
+});
 it('times out a stalled fetch even when a lifecycle signal is supplied',async()=>{
  vi.useFakeTimers();const fetch=stalledFetch();const lifecycle=new AbortController();
  const result=request('/status','test',{signal:lifecycle.signal});

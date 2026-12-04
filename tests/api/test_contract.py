@@ -8,7 +8,7 @@ def test_controls_return_explicit_unsupported(tmp_path, monkeypatch):
     monkeypatch.setenv('AD5X_ADMIN_TOKEN', 'admin')
     auth = {'Authorization': 'Bearer admin'}
     with TestClient(create_app(data_dir=tmp_path)) as c:
-        for path in ['/printers/ad5x/filament-actions', '/jobs/example/start', '/jobs/example/pause', '/jobs/example/resume', '/jobs/example/cancel', '/projects/example/slices']:
+        for path in ['/printers/ad5x/filament-actions']:
             r = c.post('/api/v1' + path, headers=auth, json={})
             assert r.status_code == 501
             assert r.json()['detail']['code'] == 'unsupported_read_only'

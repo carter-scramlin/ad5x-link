@@ -1,59 +1,68 @@
-# Implementation status — initial working checkpoint
+# Implementation status — recovered slicing / client checkpoint
 
-**Product incomplete. M0 is implemented; M1 is partial. M2–M5 remain incomplete.** This document distinguishes actual read-only hardware access from simulation and process tests.
+**Product incomplete.** This checkpoint implements real software slicing and client packages, not a hardware-qualified printing product or a deployed/released Umbrel app. `PRODUCT_SPEC.md` remains the acceptance contract.
 
-## What works
+## Implemented and exercised
 
-- Runnable React/TypeScript UI and FastAPI on the same origin, mock or live mode visibly distinguished.
-- Real GET-only monitoring of the configured AD5X: status, temperatures, progress fields and four explicitly mapped IFS slots. Unknown active state remains unknown.
-- All monitoring requires bearer auth. Public health endpoints are sanitized. Scoped, hashed, revocable client tokens and short-lived approval-based pairing API; complete pairing UI pending.
-- Immutable original-file application library with SQLite migration v1 and safe content classification for STL/G-code/project3MF/sliced3MF; bounded archive checks and metadata preservation by retaining original bytes. This is not semantic 3MF editing or slicing.
-- Explicit-export companion uploads to the application library only; a real HTTP round trip and readback succeeded.
-- Restricted fixed-command worker component with timeout/cancel, bounded logs, shared lock, profile snapshots/hash and host-script rejection. Real slicer integration is not implemented and physical eligibility is always false.
-- Same-origin shell and library survived an API process restart using the same database. This is **not** a container/host reboot or migration rollback test.
+- Same-origin React/TypeScript and FastAPI, with deterministic mock and real GET-only printer monitoring kept visibly distinct.
+- Authenticated four-slot status with explicit physical-ID/lane conversion and unknown active-slot handling; hashed/revocable scoped tokens and approval-based pairing API.
+- Immutable original-file library with bounded content inspection, structural XML budgets, archive defenses, stable hashes and SQLite persistence. Large uploads require authorization before acquiring admission/reading bodies; admission, idle timeout and overall deadline are bounded.
+- Actual pinned Pancake 0.5.8 planar STL slicing: original upload → exact engine/library/profile snapshot → slice submission/poll/cancel → artifact/hash/metadata/preview. Engine submissions are not automatically retried after an ambiguous result. Snapshots install atomically without replacing an identity; corrupt existing identities fail closed.
+- Real browser UI profile selection/snapshot/slice/preview flow against that engine. The toolpath view uses observed extrusion planes, tool colors and the selected plane's geometry, with explicit truncation/qualification warnings. All physical starts remain disabled.
+- Persisted job intent/mapping/preflight/confirmation/idempotency plus mock-only start transactions. Cross-process printer locking/reservations and interrupted/START_UNKNOWN recovery are tested. The service is now installed in the main app; no real transport exists. Reservation reconciliation/release and a complete physical lifecycle are still missing.
+- Development-signed Android APK with bundled shared UI, private-origin transport, native pairing/Keystore implementation and picker/share code. Actual build/signature checks succeed; on-device acceptance has not succeeded.
+- Experimental Orca Python Script bundle with scoped pairing, status and explicit project/exported-artifact upload. Its transport and simulated-host contract tests pass; actual host loading/export has not passed.
 
-## Checks independently run by parent
+## Latest parent-run evidence
 
-| Check | Observed outcome |
+| Check | Observed result |
 |---|---|
-| `.venv/bin/python -m pytest tests/api -q` | 49 passed at latest parent run, including monitoring authorization and structural XML/decompression/streaming regressions |
-| `python -W error -m unittest discover -s tests/worker -v` | 14 passed; independent review approved after timeout regression fix |
-| `python -m unittest discover -s tests/companion -v` | 4 passed, including redirect refusal/no print calls |
-| `.venv/bin/python -m unittest discover -s tests/deploy -v` | 1 passed |
-| `npm test` in apps/web | 13 passed, including stalled fetch deadlines, serialized polling, stale telemetry and session isolation |
+| `.venv/bin/python -m pytest -q` | **227 passed, 1 opt-in skipped, 29 subtests passed** |
+| `npm test` in apps/web | **97 passed**, including 67 direct malformed-input/boundary cases |
 | `npm run build` in apps/web | TypeScript/Vite production build succeeded |
-| Running HTTP app smoke | Real live status/four slots/auth401/companion library upload/project readback passed |
-| API process restart + persistence smoke | Stored project readback passed |
-| Browser harness real-API widths 360/390/430/1280 | All four had no horizontal overflow and live banner; actual screenshots saved |
-| Browser Library + theme interaction | Stored test upload rendered; light theme screenshot saved |
-| Compose official JSON schema | Passed |
-| Docker image build | Failed: daemon socket unavailable; image not built |
-| Docker Compose CLI | Plugin absent; schema check used instead |
-| Web Playwright suite | Not executed successfully: bundled Chromium installation timed out; separate browser harness checks above succeeded |
-| GitHub CI / registry publication / PR | Not run; write authentication unavailable |
+| `node --test tests/android/bridge.test.mjs` | **6 passed** |
+| Opt-in actual engine test | **1 passed**; real G-code 54,742 bytes, 259 extrusion segments, physical eligibility false |
+| Real engine artifact SHA-256 | `ab0761b95feffe11a3b9bd4279d050de281ff647037eb64bc67e6b38efeddc99` |
+| Running main-app HTTP slice smoke | Previously passed against the real engine, with original/snapshot/artifact hash verification |
+| Real browser software-slice workflow | Previously completed; actual evidence under `docs/evidence/` |
+| API process restart/library persistence | Previously passed; not a container/host reboot or rollback test |
+| Android app + instrumentation build | Succeeded; v2/v3 APK signatures verified with the same development certificate |
+| Current APK SHA-256 | `58fac3f8bf03adb1b396efbb0df10a929414a674f21bf8aa11adcbe4713cd7e9` |
+| Android package / SDK declaration | `link.ad5x.android`, launcher `link.ad5x.MainActivity`, min 26 / target 35; not a tested minimum handset version |
+| Orca bundle build | Succeeded; `ad5x-link-orca-0.1.0.dev0.zip` |
+| Orca bundle SHA-256 | `d2680b6d40263ded1baa2f39475f48eb37cbb251552eec2a8601eff7b3f4db2d` |
+| Compose official schema / isolation assertions | Passed; no published engine port, internal engine-only network, one engine job |
+| Application container build/run | Blocked: no Docker daemon socket; image not built here |
+| GitHub CI / release / registry / store PR | Not run or published: authorization incomplete; device codes expired |
 
-## Runtime / source / rollback
+Independent backend and client re-reviews approved the recovered fixes within this development scope. Reviewers reran the targeted backend, Android/plugin, bridge and web suites. These approvals do not qualify deployment, Android-device/Orca-host behavior, immutable effective-profile execution or physical printing; all real slice eligibility remains false.
 
-Source `/opt/data/profiles/ada/projects/ad5x-link`, development branch `feat/ad5x-link-development`. Current local runtime is `http://127.0.0.1:18393/` **inside the Murmur container only**; not a phone-accessible Umbrel URL. Private bootstrap environment lives in ignored `runtime/dev.env`, mode0600. Never publish it. The local server is not supervised through app updates/reboots.
+## Hardware, Android and Orca acceptance boundaries
 
-Stop only this development Uvicorn process to roll back the running checkpoint. Persistent app state is `runtime/data`; keep it unless deletion is explicitly requested. Restore the entire DB/object directory together if changing schema. No printer/slicer config was changed, so no printer rollback is needed. Existing Trident/Pancake/OctoApp/OctoEverywhere were preserved.
+- No printer POST, macro, heat, motion, filament load/unload, upload or print start was performed. Existing slicers and OctoApp/OctoEverywhere configurations were not modified.
+- Every actual slice remains `physical_printer_eligible: false`. AD5X-named engine profiles are not proven desktop/ZMod profiles; actual nozzle and compatible start/end/purge/material behavior are unqualified.
+- STL is the verified slicing input. Project 3MF is preserved, but server slicing rejects it rather than silently losing settings/object assignments. Plate editing, transforms, multicolor project qualification and full print history remain incomplete.
+- Mock starts are explicitly simulated. Current job preflight is not a nozzle/material/temperature/collision/start-code safety analyzer. Physical control scopes, real mapping/upload contracts and supervised hardware tests are prerequisites, not optional release polish.
+- Software Android emulator booted but package service became unstable; APK install failed before launch. Existing Umbrel Android VM was also tried, but no successful APK install/launch/pair/import evidence was obtained. Keystore, picker/share and notifications must not be represented as handset-tested. See `ANDROID.md`.
+- Official Orca 2.5.3 CLI was identified. Its isolated GUI failed at a missing hard-coded WebKit child path before plugin acceptance. No minimum supported plugin host version is established. See `ORCA_COMPATIBILITY.md`.
 
-Store checkout `/opt/data/profiles/ada/projects/umbrel-cloud-store`, same development branch, local commit `6c89d6b`: documentation-only proposed release gates. No root app registration, image digest, store update, push or draft PR was fabricated.
+## Runtime, repositories and rollback
 
-## Milestone acceptance
+Application source: `/opt/data/profiles/ada/projects/ad5x-link`, branch `feat/ad5x-link-development`. The prior checkpoint is `94353f8`; this document accompanies the independently reviewed slicing/client continuation (use `git log -1` for its exact commit). The tested URL `http://127.0.0.1:18393/` is container-local only, not a phone-accessible deployment; the test server is not supervised and may be stopped between sessions.
 
-- M0: discovery, verbatim spec, development branch, deterministic mock, runnable UI/API complete.
-- M1: live status and four-slot UI implemented; pairing API implemented. Camera, isolated Umbrel container deployment, complete phone pairing and handset/remote tests remain pending.
-- M2: safe app-library imports exist. Proven profile import/semantic preservation, real slicing, preview, transforms/plate editing, history, printer upload-only and mapping/preflight remain pending.
-- M3: physical controls/start state machine/idempotency and all supervised hardware tests pending. Disabled routes return explicit unsupported errors; no pretend success.
-- M4: companion library uploader works. Installed-release Orca plugin, export hooks and shared confirmation remain pending.
-- M5: Dockerfile, Compose and checks workflow authored, not container-exercised/published. Secure remote PWA, Android APK/share/push and full release/update/rollback validation pending.
+Private bootstrap configuration, state and actual engine evidence are under ignored `runtime/`; signing material is outside the repository. Never publish them. Client artifacts contain no server/admin secrets. Rebuild the APK after any shared-UI change and identify it by its checksum and signer, not only its reused development filename.
 
-## Concrete next steps and blockers
+Store checkout: `/opt/data/profiles/ada/projects/umbrel-cloud-store`, development branch, documentation-only local commit `6c89d6b`. No installable root entry or production update was published. A development APK copy was placed in Umbrel `/Home/Downloads/` during a test attempt; that earlier copy may not match the newest rebuilt artifact.
 
-1. Obtain valid main-Umbrel Arcane login or a scoped Docker build/deploy route; GitHub write access for an application repository/registry and eventual draft store PR. Do not broaden credential scope unnecessarily.
-2. Build/run the development image; verify a free host port and application authentication outside the Umbrel proxy. Use new owned volumes; never replace working slicers. Before exposing even authenticated uploads to multiple clients, add bounded upload admission: classification itself is serialized/bounded, but waiting large upload buffers can still accumulate memory.
-3. Import the user's proven AD5X printer/filament/process profiles and establish actual nozzle/version data read-only. Run a real flat-layer engine slice with exact profile snapshots; inspect preview and compare desktop settings. Do not send a physical print.
-4. Add persistent job/preflight/mapping transactions with stale revisions, per-printer locking, confirmation and START_UNKNOWN reconciliation tests before implementing printer mutation transport.
-5. Schedule supervised upload-only/physical test categories with explicit user authorization; only then test real mapping, printing and controls. No unattended prints.
-6. Verify a specific Orca release before packaging a genuine plugin. Test private HTTPS phone access and PWA install before any Android wrapper claims.
+To undo this app runtime, stop only its Uvicorn process. Preserve the complete owned data directory/volume: database, original objects, snapshots, slices and print reservations. Restore database and artifacts together. Do not delete or expire reservations automatically, downgrade a newer DB in place, or remove unrelated applications. No printer configuration rollback is required.
+
+## Milestone status and next gates
+
+- **M0:** implemented.
+- **M1:** monitoring/pairing API implemented; authenticated isolated Umbrel deployment, camera, full phone pairing and remote handset access pending.
+- **M2:** actual planar STL slicing and preview implemented; proven profile import/comparison, project/multicolor editing/qualification and printer upload-only pending.
+- **M3:** local transaction foundation/mock tests implemented; real transport, complete lifecycle/reconciliation and all supervised physical acceptance pending.
+- **M4:** experimental genuine Script bundle and companion exist; real host acceptance, selected sliced-plate hooks, material synchronization and shared mapping handoff pending.
+- **M5:** development APK, bundle, Dockerfile/Compose and checks configuration exist; container runtime/upgrade/rollback, secure remote PWA, device acceptance, release pipeline execution and GitHub/store publication pending.
+
+Next: build/run isolated services using a valid main-Umbrel deployment route; complete GitHub authorization when ready to publish; validate container ownership/auth/isolation/persistence; qualify proven profiles/nozzle and a real Orca/Android runtime; then schedule supervised upload-only and physical test categories. Keep reservations and ambiguous starts conservative until lifecycle reconciliation is implemented. No unattended prints and no premature production release.

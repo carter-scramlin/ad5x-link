@@ -18,11 +18,14 @@ jobs:
           node-version: '22.20.0'
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: pip install -r services/api/requirements.txt
-      - run: python -m pytest tests/api -q
-      - run: python -m unittest discover -s tests/worker -v
-      - run: python -m unittest discover -s tests/companion -v
-      - run: python -m unittest discover -s tests/deploy -v
+      - run: python -m pytest -q
+      - run: node --test tests/android/bridge.test.mjs
+      - run: python integrations/orca-plugin/build_bundle.py
       - run: npm ci && npm test && npm run build
         working-directory: apps/web
       - run: docker build -t ad5x-link:ci .

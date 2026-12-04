@@ -3,7 +3,9 @@ import asyncio
 import json
 import os
 import sqlite3
+import httpx
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Header, Request, Depends
 from fastapi.security import HTTPBearer
@@ -35,8 +37,18 @@ def create_app(data_dir=None, transport=None):
     if mode == 'live' and not printer_url:
         raise ValueError('AD5X_PRINTER_URL required in live mode')
     def get_status():
-        return mock_status() if mode == 'mock' else live_status(printer_url, CAPABILITIES, transport)
-    app = FastAPI(title='AD5X Link API', version='0.1.0')
+        value = mock_status() if mode == 'mock' else live_status(printer_url, CAPABILITIES, transport)
+        value['capabilities'] = dict(app.state.active_capabilities)
+        return value
+    @asynccontextmanager
+    async def lifespan(application):
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(application.state.slicing.close)
+
+    app = FastAPI(title='AD5X Link API', version='0.1.0', lifespan=lifespan)
+    app.state.active_capabilities = dict(CAPABILITIES)
     monitoring_auth = [Depends(HTTPBearer(auto_error=False, description='Requires printer:read scope, or the local admin bearer.'))]
     app.state.data_dir = Path(data_dir or os.environ.get('AD5X_DATA_DIR', 'data'))
     from services.api.auth import Store, install_auth
@@ -44,8 +56,10 @@ def create_app(data_dir=None, transport=None):
     app.state.authorize = install_auth(app, app.state.store)
     from services.api.projects import install_projects
     install_projects(app, app.state.store, app.state.authorize)
+    from services.api.slicing import install_slicing
+    install_slicing(app, app.state.store, app.state.authorize)
     from services.api.limits import RequestLimit
-    app.add_middleware(RequestLimit, upload_limit=int(os.environ.get('AD5X_MAX_UPLOAD_BYTES', 32 * 1024 * 1024)))
+    app.add_middleware(RequestLimit, authorize=app.state.authorize, upload_limit=int(os.environ.get('AD5X_MAX_UPLOAD_BYTES', 32 * 1024 * 1024)))
 
     @app.get('/api/v1/health/live')
     def health_live():
@@ -58,6 +72,8 @@ def create_app(data_dir=None, transport=None):
                 db.execute('SELECT 1')
         except (sqlite3.Error, OSError):
             raise HTTPException(503, detail={'code': 'storage_unavailable'}) from None
+        if app.state.jobs is None:
+            raise HTTPException(503, detail={'code': 'storage_unavailable'})
         if not get_status()['connected']:
             raise HTTPException(503, detail={'code': 'printer_unavailable'})
         return {'status': 'ready', 'mode': mode}
@@ -65,12 +81,32 @@ def create_app(data_dir=None, transport=None):
     @app.get('/api/v1/capabilities', response_model=Capabilities, dependencies=monitoring_auth)
     def capabilities(authorization: str | None = Header(default=None)):
         app.state.authorize(authorization, 'printer:read')
-        return CAPABILITIES
+        result = dict(CAPABILITIES)
+        worker = app.state.slicing.worker
+        if worker is not None:
+            try:
+                worker.identity()
+                result['slicing'] = True
+            except (httpx.HTTPError, ValueError, KeyError, TypeError, OSError):
+                pass
+        app.state.active_capabilities = result
+        return result
 
     def status_for(printer_id):
         if printer_id != 'ad5x':
             raise HTTPException(404, detail={'code': 'printer_not_found'})
         return get_status()
+
+    from services.api.jobs import install_jobs
+    try:
+        install_jobs(app, app.state.store, app.state.authorize, status_for, app.state.slicing)
+    except (sqlite3.Error, OSError):
+        app.state.jobs = None
+        def unavailable_jobs():
+            raise HTTPException(503, detail={'code': 'storage_unavailable'})
+        for path in ['/api/v1/jobs', '/api/v1/jobs/{unavailable_path:path}']:
+            app.add_api_route(path, unavailable_jobs, methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+                              include_in_schema=False)
 
     @app.get('/api/v1/printers/{printer_id}/status', response_model=PrinterStatus, dependencies=monitoring_auth)
     def status(printer_id: str, authorization: str | None = Header(default=None)):
@@ -106,19 +142,8 @@ def create_app(data_dir=None, transport=None):
     def unsupported_filament(printer_id: str, slot: int, authorization: str | None = Header(default=None)):
         return unsupported(authorization)
 
-    def unsupported_project(project_id: str, authorization: str | None = Header(default=None)):
-        return unsupported(authorization)
-
-    def unsupported_job(job_id: str, authorization: str | None = Header(default=None)):
-        return unsupported(authorization)
-
     app.add_api_route('/api/v1/printers/{printer_id}/filament-actions', unsupported_printer, methods=['POST'])
-    app.add_api_route('/api/v1/projects/{project_id}/slices', unsupported_project, methods=['POST'])
-    app.add_api_route('/api/v1/jobs', unsupported, methods=['POST'])
-    for action in ['preflight', 'start', 'pause', 'resume', 'cancel']:
-        app.add_api_route('/api/v1/jobs/{job_id}/' + action, unsupported_job, methods=['POST'], name='unsupported_' + action)
     app.add_api_route('/api/v1/printers/{printer_id}/filaments/{slot}', unsupported_filament, methods=['PATCH'])
-    app.add_api_route('/api/v1/jobs/{job_id}/mapping', unsupported_job, methods=['PUT'])
     return app
 
 

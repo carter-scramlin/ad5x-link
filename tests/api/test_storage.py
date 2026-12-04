@@ -20,7 +20,9 @@ def test_database_migration_versions_and_future_rejection(tmp_path, monkeypatch)
 
 def test_raw_request_limit_precedes_multipart_parsing(tmp_path, monkeypatch):
     monkeypatch.setenv('AD5X_MAX_UPLOAD_BYTES', '64')
+    monkeypatch.setenv('AD5X_ADMIN_TOKEN', 'raw-limit-test')
     with TestClient(create_app(data_dir=tmp_path)) as c:
-        r = c.post('/api/v1/projects', content=b'x' * 70000, headers={'Content-Type': 'multipart/form-data; boundary=x'})
+        r = c.post('/api/v1/projects', content=b'x' * 70000,
+                   headers={'Content-Type': 'multipart/form-data; boundary=x', 'Authorization': 'Bearer raw-limit-test'})
         assert r.status_code == 413
         assert r.json()['detail']['code'] == 'request_too_large'

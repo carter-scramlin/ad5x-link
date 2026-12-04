@@ -13,8 +13,11 @@ services:
       AD5X_PRINTER_URL: ${AD5X_PRINTER_URL:-}
       AD5X_ADMIN_TOKEN: ${AD5X_ADMIN_TOKEN:?Set a strong private bootstrap token}
       AD5X_DATA_DIR: /data
+      AD5X_PANCAKE_URL: http://engine:6868
+      AD5X_PANCAKE_TOKEN: ${AD5X_ENGINE_TOKEN:?Set a separate private engine token}
     volumes:
       - app-data:/data
+    networks: [default, slicer-private]
     read_only: true
     tmpfs:
       - "/tmp:size=32m,noexec,nosuid"
@@ -23,5 +26,42 @@ services:
     mem_limit: 384m
     cpus: 1.0
     pids_limit: 100
+  engine-permissions:
+    image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    user: "0:0"
+    restart: "no"
+    network_mode: none
+    volumes:
+      - engine-data:/data
+    command: [sh, -ec, "chown 65532:65532 /data"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+  engine:
+    image: ghcr.io/zimengxiong/pancakeslicer:0.5.8@sha256:921e695bfe97bb680fa188c43d6271d30ec5ef4f46fcbcff8c97c46f51918e11
+    platform: linux/amd64
+    user: "65532:65532"
+    init: true
+    restart: unless-stopped
+    depends_on:
+      engine-permissions:
+        condition: service_completed_successfully
+    environment:
+      ORCA_WEB_MAX_JOBS: "1"
+      ORCA_WEB_BEARER_TOKEN: ${AD5X_ENGINE_TOKEN:?Set a separate private engine token}
+      PANCAKE_STAGE_CACHE_MAX_MB: "256"
+    volumes:
+      - engine-data:/data
+    networks: [slicer-private]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 256
 volumes:
   app-data:
+  engine-data:
+networks:
+  default:
+  slicer-private:
+    internal: true

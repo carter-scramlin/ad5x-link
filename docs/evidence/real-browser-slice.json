@@ -1,0 +1,11 @@
+{
+  "width": 390,
+  "overflow": false,
+  "state": "Slice 819162f4a5d3458cbb4cc83939b173f5: completed \u00b7 Engine progress 100 \u00b7 done",
+  "preview": "Actual G-code preview\n\nG0/G1 positive extrusion only \u00b7 259 bounded segments. Observed heights include custom start/end extrusion, not only model layers. Not a safety analyzer.\n\nObserved extrusion height\n\nHeight 0.2 mm \u00b7 observed plane 1 of 11\n\nTool 0 (engine index, not IFS lane)\nEstimates parsed from actual G-code\nestimated printing time (normal mode)\n52s\nfilament used [cm3]\n0.10\nfilament used [g]\n0.12\nfilament used [mm]\n41.11\nfile_start_gcode\n; estimated printing time (normal mode) = {print_time_day}d {print_time_hour}h {print_time_minute}m {print_time_sec}s\ntotal filament used [g]\n0.12",
+  "artifact": [
+    "Snapshot: fd818dbe28059077d4af1174bfcce0eb24db3d1126e71e04d1b41c49b13ec3d7",
+    "Artifact SHA-256: ab0761b95feffe11a3b9bd4279d050de281ff647037eb64bc67e6b38efeddc99"
+  ],
+  "startDisabled": true
+}

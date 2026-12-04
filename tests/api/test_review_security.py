@@ -75,7 +75,7 @@ def test_classification_is_serialized_off_event_loop(tmp_path, monkeypatch):
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(data_dir=tmp_path)), base_url='http://test') as client:
             replies = await asyncio.gather(*(client.post('/api/v1/projects', headers={'Authorization': 'Bearer review-test'}, files={'file': ('test.gcode', b'G28\n')}) for _ in range(3)))
-            assert all(r.status_code == 201 for r in replies)
+            assert sorted(r.status_code for r in replies) == [201, 429, 429]
     asyncio.run(exercise())
     assert not ran_on_loop, 'classification blocks the API event loop'
     assert peak == 1, 'classification concurrency must be bounded to one'

@@ -64,10 +64,13 @@ it('imports an original STL into the application library without starting a prin
  render(<App/>);const user=userEvent.setup();
  await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid test\nendsolid test'],'part.stl',{type:'model/stl'}));
  await screen.findByText('Imported part.stl');
+ expect(screen.getByText('Selected original: part.stl')).toBeInTheDocument();
  expect(fetch).toHaveBeenCalledWith('/api/v1/projects',expect.objectContaining({method:'POST',body:expect.any(FormData)}));
  await user.click(screen.getByRole('button',{name:'Library'}));
  await screen.findByText('part.stl');
  expect(screen.getByText('Original upload')).toBeInTheDocument();
+ await user.click(screen.getByRole('button',{name:'Prepare part.stl'}));
+ expect(screen.getByText('Selected original: part.stl')).toBeVisible();
 });
 it('clears the previous session library and import message on reconnect',async()=>{
  sessionStorage.setItem('ad5x-token','old');
@@ -120,6 +123,35 @@ it.each(['post','detail'])('ignores an old upload %s result without affecting a 
  expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeDisabled();
  expect(oldSignal?.aborted).toBe(true);
  expect(fetchMock.mock.calls.filter(([url,options])=>String(url).includes('/projects')&&new Headers(options?.headers).get('Authorization')==='Bearer old')).toHaveLength(phase==='post'?1:2);
+});
+it('blocks replacing the project while slice workspace work is pending',async()=>{
+ sessionStorage.setItem('ad5x-token','test');vi.stubGlobal('fetch',vi.fn(async(url)=>String(url).endsWith('/profiles')?new Promise<Response>(()=>{}):new Response(JSON.stringify(status))));
+ render(<App/>);await userEvent.click(screen.getByRole('button',{name:'Load engine profiles'}));
+ expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeDisabled();
+});
+it('blocks profile capture and slicing of A while upload B is pending',async()=>{
+ sessionStorage.setItem('ad5x-token','test');let finish!:(r:Response)=>void;
+ const profiles={engine:{},library:{document:{schema:14,revision:1,printers:[{id:'p',name:'AD5X',model:'Flashforge AD5X',nozzles:[{diameter:0.4}],slots:[{id:'s',filament:'f'}]}],processes:[{id:'q',name:'Process'}],filaments:[{id:'f',name:'PLA'}]}}};
+ const calls:string[]=[];vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  const path=String(url);calls.push(path);
+  if(path.endsWith('/profiles'))return new Response(JSON.stringify(profiles));
+  if(path.endsWith('/snapshots'))return new Response(JSON.stringify({id:'a'.repeat(64)}));
+  if(path.endsWith('/projects')&&options?.method==='POST')return new Promise<Response>(r=>{finish=r;});
+  if(path.endsWith('/projects'))return new Response(JSON.stringify([{id:'A',filename:'A.stl',kind:'stl'}]));
+  if(path.endsWith('/B'))return new Response(JSON.stringify({id:'B',filename:'B.stl',kind:'stl'}));
+  return new Response(JSON.stringify(status));
+ }));
+ render(<App/>);const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'Library'}));await user.click(await screen.findByRole('button',{name:'Prepare A.stl'}));
+ await user.click(screen.getByRole('button',{name:'Load engine profiles'}));
+ for(const [label,value] of [['Printer profile','p'],['Process profile','q'],['Engine slot','s'],['Filament profile','f']])await user.selectOptions(screen.getByLabelText(label),value);
+ await user.type(screen.getByLabelText('Nozzle diameter (mm)'),'0.4');await user.type(screen.getByLabelText('Layer height (mm)'),'0.2');
+ await user.click(screen.getByRole('button',{name:'Capture profile snapshot'}));await screen.findByText('Snapshot: '+'a'.repeat(64));
+ await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'B.stl'));
+ for(const name of ['Load engine profiles','Capture profile snapshot','Slice model'])expect(screen.getByRole('button',{name})).toBeDisabled();
+ expect(screen.getByLabelText('Printer profile')).toBeDisabled();
+ await user.click(screen.getByRole('button',{name:'Slice model'}));expect(calls.some(p=>p.endsWith('/projects/A/slices'))).toBe(false);
+ await act(async()=>finish(new Response(JSON.stringify({id:'B',filename:'B.stl',kind:'stl'}))));
+ await screen.findByText('Selected original: B.stl');expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeEnabled();expect(screen.queryByText('Snapshot: '+'a'.repeat(64))).not.toBeInTheDocument();
 });
 it('lets an invalid session token be replaced immediately',async()=>{
  sessionStorage.setItem('ad5x-token','revoked');
