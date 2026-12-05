@@ -5,10 +5,11 @@ This redesign is separate from the older bundled beta in CarterCloud. The intend
 ## Executed verification
 
 - Source repository: https://github.com/carter-scramlin/ad5x-link
-- Local full Python suite: 303 passed, 2 opt-in skipped, 29 subtests passed.
+- Local full Python suite after harness fixes: 311 passed, 2 opt-in skipped, 36 subtests passed.
 - Web tests: 160 passed; TypeScript/Vite build passed; four responsive browser widths passed after starting the required local server.
 - Cross-realm artifact-download tests were reproduced and repaired on Node 22.20.0, and exercised on Node 26.12.1. They verify actual MIME type, size and bytes rather than assuming a particular Blob realm.
-- GitHub run 47554674844 built the actual container and passed startup, nonroot/read-only-root operation, unauthenticated-access rejection, authenticated library access and restart checks. Docker assigned host port 32768 initially and 32769 after restart; the harness now observes the current binding. Its regression test is explicitly mocked and does not replace this real container result.
+- GitHub run 47554674844 built the actual container and passed startup, nonroot/read-only-root operation, unauthenticated-access rejection, authenticated library access and restart checks. Docker assigned host port 32768 initially and 32769 after restart; the harness now observes the current binding. Its regression test is explicitly mocked and does not replace this real container result. Independent review correctly found that comparing empty libraries before/after restart did not establish durable storage. A strengthened gate must write and read back a real harmless model across both restart and container recreation against the same volume before claiming persistence.
+- Preview image tags include the complete source commit SHA; installation must additionally pin the published digest rather than consume a mutable development tag.
 - The same run could not upload into the pre-existing legacy image namespace (`permission_denied: write_package`). A separate preview image namespace avoids changing that legacy package's access settings. Successful publication and anonymous pull must still be read back.
 
 ## Dependency audit boundaries
