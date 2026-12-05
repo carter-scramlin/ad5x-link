@@ -181,6 +181,9 @@ def install_projects(app, store, authorize):
             db.execute('INSERT OR IGNORE INTO projects VALUES(?,?,?,?,?)', (identifier, filename, kind, len(content), json.dumps(plates)))
             return project_value(db.execute('SELECT * FROM projects WHERE id=?', (identifier,)).fetchone())
 
+    # Reuse exactly the upload validation/classifier/immutable writer for provider originals.
+    app.state.import_original = upload
+
     @app.get('/api/v1/projects/{identifier}', response_model=Project)
     def detail(identifier: str, authorization: str | None = Header(default=None)):
         authorize(authorization, 'projects:read')

@@ -68,3 +68,49 @@ def test_real_original_upload_planar_slice_and_download(tmp_path):
             print(json.dumps(summary, indent=2))
     finally:
         manager.close()
+
+
+@pytest.mark.skipif(not os.environ.get('AD5X_TEST_PANCAKE_URL'), reason='real engine opt-in required')
+def test_real_per_job_settings_preserve_library_and_change_gcode(tmp_path):
+    from services.worker.pancake import unpack
+    root = Path(os.environ.get('AD5X_TEST_SETTINGS_EVIDENCE_DIR', str(tmp_path / 'settings-slices')))
+    worker = Pancake(os.environ['AD5X_TEST_PANCAKE_URL'], root, timeout=180)
+    try:
+        before = worker.request('GET', '/api/library')
+        document = json.loads(before)['document']
+        printer = next(p for p in document['printers'] if p.get('model') == 'Flashforge AD5X')
+        selection = {'printer': printer['id'], 'filaments': [printer['slots'][0]['filament']],
+                     'slots': [printer['slots'][0]['id']], 'print': printer['process'], 'layerHeight': .2}
+        summaries = []
+        keys = ('sparse_infill_density', 'wall_loops', 'enable_support')
+        for settings in (None, {'infill_percent': 37, 'wall_loops': 4, 'supports': 'on'}):
+            snapshot = worker.snapshot(selection, printer['nozzles'][0]['diameter'], settings=settings)
+            result = worker.run(cube_stl(), 'tiny-settings.stl', snapshot)
+            assert result['status'] == 'completed'
+            directory = root / result['id']
+            raw = (directory / 'result.gcode').read_bytes()
+            import re
+            observed = {k: re.findall(rb'(?m)^; ' + k.encode() + rb' = (.*)\r?$', raw)[-1].decode().strip() for k in keys}
+            exported = json.loads(unpack(snapshot['profiles']['process']))
+            expected = {k: exported[k] for k in keys}
+            assert observed == expected
+            summaries.append({'id': result['id'], 'engine_job_id': result['engine_job_id'],
+                'snapshot_sha256': result['snapshot_sha256'], 'artifact_sha256': result['artifact_sha256'],
+                'artifact_bytes': result['artifact_bytes'], 'settings': settings, 'gcode_config': observed,
+                'effective_settings_sha256': snapshot.get('effective_settings_sha256'),
+                'physical_printer_eligible': result['physical_printer_eligible']})
+        assert summaries[0]['gcode_config'] != summaries[1]['gcode_config']
+        assert summaries[1]['gcode_config'] == {'sparse_infill_density': '37%', 'wall_loops': '4', 'enable_support': '1'}
+        after = worker.request('GET', '/api/library')
+        assert after == before
+        evidence = {'engine_revision': snapshot['engine']['about']['revision'],
+                    'library_sha256_before': hashlib.sha256(before).hexdigest(),
+                    'library_sha256_after': hashlib.sha256(after).hexdigest(),
+                    'model_sha256': hashlib.sha256(cube_stl()).hexdigest(), 'runs': summaries,
+                    'scope': 'software_slice_only_no_profile_writes_no_printer_actuation'}
+        output = Path(os.environ.get('AD5X_TEST_SETTINGS_SUMMARY', str(root / 'settings-summary.json')))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(canonical(evidence))
+        print(json.dumps(evidence, indent=2))
+    finally:
+        worker.client.close()

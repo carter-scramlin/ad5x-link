@@ -25,6 +25,7 @@ class SnapshotRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     selection: dict
     nozzle: float = Field(ge=0.1, le=1.2)
+    settings: dict | None = None
 
 
 class SliceRequest(BaseModel):
@@ -220,10 +221,27 @@ def install_slicing(app, store, authorize, *, worker=None):
         return engine_call(lambda: {'engine': engine.identity(), 'library': json.loads(engine.request('GET', '/api/library')),
                                     'physical_printer_eligible': False})
 
+    @app.get('/api/v1/slicing/settings')
+    def settings(authorization: str | None = Header(default=None)):
+        authorize(authorization, 'projects:read')
+        if service.worker is None:
+            return {'available': False, 'fields': [], 'reason': 'slicing_not_configured'}
+        try:
+            service.worker.identity()
+        except (ValueError, KeyError, TypeError, httpx.HTTPError, OSError):
+            return {'available': False, 'fields': [], 'reason': 'slicing_engine_unavailable_or_unpinned'}
+        return {'available': True, 'fields': ['infill_percent', 'wall_loops', 'supports'],
+                'defaults': {'supports': 'profile'},
+                'contract': {'channel': 'library.project.process',
+                             'infill_percent': {'min': 0, 'max': 100, 'key': 'sparse_infill_density', 'unit': '%'},
+                             'wall_loops': {'min': 1, 'max': 12, 'type': 'integer', 'key': 'wall_loops'},
+                             'supports': {'values': ['profile', 'off', 'on'], 'key': 'enable_support'}},
+                'physical_printer_eligible': False}
+
     @app.post('/api/v1/slicing/snapshots', status_code=201)
     def capture(body: SnapshotRequest, authorization: str | None = Header(default=None)):
         authorize(authorization, 'projects:write')
-        return engine_call(lambda: service.save_snapshot(service.require_worker().snapshot(body.selection, body.nozzle)))
+        return engine_call(lambda: service.save_snapshot(service.require_worker().snapshot(body.selection, body.nozzle, settings=body.settings)))
 
     @app.post('/api/v1/slicing/snapshots/import', status_code=201)
     def import_snapshot(body: dict, authorization: str | None = Header(default=None)):

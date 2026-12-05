@@ -1,6 +1,21 @@
-# Implementation status — recovered slicing / client checkpoint
+# Implementation status — Discover / Prepare redesign
 
 **Product incomplete.** This checkpoint implements real software slicing and client packages, not a hardware-qualified printing product or a deployed/released Umbrel app. `PRODUCT_SPEC.md` remains the acceptance contract.
+
+## Discover / Prepare redesign checkpoint
+
+- New light-first, responsive Discover → Prepare → Library → Printer workspace, with dark mode and phone bottom navigation. No fabricated catalog, telemetry or toolpaths.
+- Real anonymous Printables and MakerWorld model search with source, author, license and original thumbnails. Printables file selection/import is integrated. MakerWorld search works, but downloads require its own browser/login workflow; no vendor credentials are collected.
+- Provider original bytes go through the bounded immutable library writer and classifier. Source provenance is stored separately and survives application recreation. Fixed destination allowlists, pinned public DNS addresses, no redirects/bearer forwarding, streaming deadlines/limits and concurrency/rate admission are tested. See `MODEL_SOURCES.md`.
+- Prepare retains in-app printer/process/filament selection, nozzle and layer height. Infill percentage, wall loops and supports are now actual per-job Pancake overrides, not cosmetic controls or global library mutations. Slice model captures an immutable settings snapshot automatically; changes invalidate the snapshot.
+- Parent-run real browser workflow imported Printables model 3161 / file 49068 (`3dbenchy.stl`), sliced on the existing Umbrel Pancake service with 37% infill, 4 walls and supports off, displayed actual extrusion paths and verified the downloaded G-code hash and settings footer. Evidence and actual screenshots: `docs/evidence/redesign-live-workflow.json`, `redesign-discover-*.png`, `redesign-preview-*.png`.
+- Parent-run checks: **302 Python tests passed, 2 opt-in skipped, 29 subtests passed; 159 web tests passed; TypeScript/Vite build passed; 4 Playwright responsive tests passed** at 360/390/430/1440px. Playwright layout tests use explicitly marked fixtures; the opt-in real workflow uses actual public providers and actual Umbrel slicing.
+- Review regression fixes: changing settings or refreshing profiles clears prior results/downloads; immediate failed/cancelled submissions recover the workspace; malformed project/readback records fail with recoverable errors; oversized provider IDs are rejected and file IDs deduplicated.
+- A concurrent Python/browser verification run hit the pre-existing worker test's child-start timing assertion (descendant did not start before the short timeout). Serial reruns passed all 14 worker tests and the full 302-test Python suite; no worker implementation/test changes were made. Browser tooling also emitted Node's `module.register()` deprecation warning.
+- The newly redesigned web assets have **not** been rebundled into the previous Android APK. Older downloadable APK/source bundles are the previous checkpoint, not this redesign.
+- No physical printer upload/start/control and no production deployment/publication. Main-Umbrel deployment access and GitHub authorization remain separate acceptance gates. The local server is container-only, not a usable phone deployment.
+
+The sections below preserve the previous client's verification history and remaining acceptance boundaries; older hashes/counts describe that earlier checkpoint.
 
 ## Implemented and exercised
 
@@ -48,7 +63,7 @@ Independent backend and client re-reviews approved the recovered fixes within th
 
 ## Runtime, repositories and rollback
 
-Application source: `/opt/data/profiles/ada/projects/ad5x-link`, branch `feat/ad5x-link-development`. The prior checkpoint is `94353f8`; this document accompanies the independently reviewed slicing/client continuation (use `git log -1` for its exact commit). The tested URL `http://127.0.0.1:18393/` is container-local only, not a phone-accessible deployment; the test server is not supervised and may be stopped between sessions.
+Application source: `/opt/data/profiles/ada/projects/ad5x-link`, branch `feat/discover-prepare-redesign`, based on checkpoint `feb3bdb`. Use `git log -1` for the latest committed identity. The tested URL `http://127.0.0.1:18393/` is container-local only, not a phone-accessible deployment; the test server is not supervised and may be stopped between sessions.
 
 Private bootstrap configuration, state and actual engine evidence are under ignored `runtime/`; signing material is outside the repository. Never publish them. Client artifacts contain no server/admin secrets. Rebuild the APK after any shared-UI change and identify it by its checksum and signer, not only its reused development filename.
 

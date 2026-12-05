@@ -27,6 +27,8 @@ it('polls serially, cancels only the slice and aborts stale preview reads on unm
   return real(url,options);
  }));
  const user=userEvent.setup();const view=render(<Slicing token="session" project={project}/>);await select(user);await user.click(screen.getByRole('button',{name:'Capture profile snapshot'}));await screen.findByText('Snapshot: '+'a'.repeat(64));await user.click(screen.getByRole('button',{name:'Slice model'}));await screen.findByRole('button',{name:'Cancel slice'});
+ expect(screen.getByLabelText('Printer profile')).toBeDisabled();expect(screen.getByLabelText('Process profile')).toBeDisabled();expect(screen.getByLabelText('Layer height (mm)')).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeDisabled();expect(screen.getByRole('button',{name:'Capture profile snapshot'})).toBeDisabled();expect(screen.getByRole('button',{name:'Slice model'})).toBeDisabled();
  expect(screen.queryByText(/Engine progress/)).not.toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Cancel slice'}));await screen.findByText(/waiting for terminal confirmation/);expect(screen.getByRole('button',{name:'Cancel slice'})).toBeDisabled();
  let polls=0;vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
   if(String(url).endsWith('/slices/slice')){polls++;pendingSignal=options?.signal;return new Promise<Response>(r=>{finish=r;});}return real(url,options);
@@ -44,6 +46,26 @@ it('invalidates a snapshot when explicit selections change and blocks nozzle mis
  fixture();const user=userEvent.setup();render(<Slicing token="session" project={project}/>);await select(user);await user.click(screen.getByRole('button',{name:'Capture profile snapshot'}));await screen.findByText('Snapshot: '+'a'.repeat(64));
  await user.clear(screen.getByLabelText('Nozzle diameter (mm)'));await user.type(screen.getByLabelText('Nozzle diameter (mm)'),'0.6');expect(screen.queryByText('Snapshot: '+'a'.repeat(64))).not.toBeInTheDocument();expect(screen.getByRole('button',{name:'Capture profile snapshot'})).toBeDisabled();expect(screen.getByText(/Nozzle mismatch/)).toBeInTheDocument();
 });
+it.each([
+ ['Printer profile',''],['Process profile',''],['Nozzle diameter (mm)','0.6'],['Layer height (mm)','0.3'],
+ ['Filament profile',''],['Engine slot',''],['Infill (%)','37'],['Wall loops','4'],['Supports','on'],['Refresh profiles',''],
+])('invalidates the prior result when changing %s',async(label,value)=>{
+ const calls=fixture();const real=fetch;
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>String(url).endsWith('/settings')?new Response(JSON.stringify({available:true,fields:['infill_percent','wall_loops','supports']})):real(url,options)));
+ const user=userEvent.setup();render(<Slicing token="session" project={project}/>);await select(user);
+ await user.click(screen.getByRole('button',{name:'Slice model'}));await screen.findByRole('img',{name:'Actual linear extrusion toolpaths'});
+ expect(screen.getByText('Actual engine result metadata')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Download G-code (unqualified)'})).toBeEnabled();
+ if(label==='Refresh profiles')await user.click(screen.getByRole('button',{name:'Load engine profiles'}));
+ else fireEvent.change(screen.getByLabelText(label),{target:{value}});
+ expect(screen.queryByText('Snapshot: '+'a'.repeat(64))).not.toBeInTheDocument();
+ expect(screen.queryByText('Slice slice: completed')).not.toBeInTheDocument();
+ expect(screen.queryByRole('img',{name:'Actual linear extrusion toolpaths'})).not.toBeInTheDocument();
+ expect(screen.queryByText('Actual engine result metadata')).not.toBeInTheDocument();
+ expect(screen.queryByText(/Artifact SHA-256/)).not.toBeInTheDocument();expect(screen.queryByText('12s')).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Download G-code (unqualified)'})).not.toBeInTheDocument();
+ expect(screen.getByText('Your toolpath appears here')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Start print'})).toBeDisabled();
+ expect(calls.filter(c=>c.url.endsWith('/projects/project/slices'))).toHaveLength(1);
+});
 it('downloads the completed artifact through authenticated session requests and revokes its object URL',async()=>{
  const calls=fixture();const create=vi.fn(()=> 'blob:test-artifact'),revoke=vi.fn();const RealURL=URL;vi.stubGlobal('URL',class extends RealURL{static createObjectURL=create;static revokeObjectURL=revoke;});
  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
@@ -58,7 +80,7 @@ it('disables unsupported native blob downloads with an explicit save-flow limita
  }finally{delete (window as unknown as Record<string,unknown>).Ad5xNative;}
 });
 it('reports a workspace lock until pending profile work completes',async()=>{
- let finish!:(r:Response)=>void;vi.stubGlobal('fetch',vi.fn(()=>new Promise<Response>(r=>{finish=r;})));const lock=vi.fn();
+ let finish!:(r:Response)=>void;vi.stubGlobal('fetch',vi.fn((url)=>String(url).endsWith('/settings')?Promise.resolve(new Response(JSON.stringify({available:false,fields:[]}))):new Promise<Response>(r=>{finish=r;})));const lock=vi.fn();
  const user=userEvent.setup();render(<Slicing token="session" project={project} onLockChange={lock}/>);
  await user.click(screen.getByRole('button',{name:'Load engine profiles'}));expect(lock).toHaveBeenLastCalledWith(true);
  await act(async()=>finish(new Response(JSON.stringify(profiles))));expect(lock).toHaveBeenLastCalledWith(false);
@@ -70,6 +92,38 @@ it('keeps profiles locked while completed result reads are pending',async()=>{
  expect(screen.getByRole('button',{name:'Slice model'})).toBeDisabled();
  await act(async()=>finish(new Response(JSON.stringify(preview))));await screen.findByRole('img',{name:'Actual linear extrusion toolpaths'});
  expect(screen.getByRole('button',{name:'Slice model'})).toBeEnabled();
+});
+it.each(['failed','cancelled'])('recovers from an immediate %s creation response without polling',async status=>{
+ const calls=fixture();const real=fetch;let submissions=0;const lock=vi.fn();
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  if(String(url).endsWith('/projects/project/slices')){submissions++;return new Response(JSON.stringify({id:'terminal',status,error_code:status==='failed'?'fixture_failure':undefined}));}
+  return real(url,options);
+ }));
+ const user=userEvent.setup();render(<Slicing token="session" project={project} onLockChange={lock}/>);await select(user);
+ await user.click(screen.getByRole('button',{name:'Slice model'}));await screen.findByText('Slice terminal: '+status);
+ expect(screen.getByRole('button',{name:'Slice model'})).toBeEnabled();expect(screen.getByRole('button',{name:'Capture profile snapshot'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeEnabled();expect(screen.getByLabelText('Process profile')).toBeEnabled();
+ expect(lock).toHaveBeenLastCalledWith(false);expect(screen.queryByRole('button',{name:'Cancel slice'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Download G-code (unqualified)'})).not.toBeInTheDocument();
+ expect(calls.some(c=>c.url.includes('/slices/terminal'))).toBe(false);
+ await user.click(screen.getByRole('button',{name:'Slice model'}));await waitFor(()=>expect(submissions).toBe(2));
+ await user.click(screen.getByRole('button',{name:'Load engine profiles'}));await screen.findByLabelText('Printer profile');
+ expect(screen.queryByText('Slice terminal: '+status)).not.toBeInTheDocument();expect(lock).toHaveBeenLastCalledWith(false);
+});
+it('reads an immediately completed creation result and recovers after a result-read failure',async()=>{
+ const calls=fixture();const real=fetch;let fail=true;const lock=vi.fn();
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  if(String(url).endsWith('/projects/project/slices')){calls.push({url:String(url),options});return new Response(JSON.stringify({id:'slice',status:'completed',artifact_sha256:'b'.repeat(64)}));}
+  if(String(url).endsWith('/preview')&&fail){fail=false;return new Response('{}',{status:503});}
+  return real(url,options);
+ }));
+ const user=userEvent.setup();render(<Slicing token="session" project={project} onLockChange={lock}/>);await select(user);
+ await user.click(screen.getByRole('button',{name:'Slice model'}));await screen.findByRole('alert');
+ expect(screen.getByRole('button',{name:'Slice model'})).toBeEnabled();expect(lock).toHaveBeenLastCalledWith(false);
+ await user.click(screen.getByRole('button',{name:'Retry result reads'}));await screen.findByRole('img',{name:'Actual linear extrusion toolpaths'});
+ expect(screen.getByText('Actual engine result metadata')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Download G-code (unqualified)'})).toBeEnabled();
+ expect(calls.filter(c=>c.url.endsWith('/projects/project/slices'))).toHaveLength(1);expect(lock).toHaveBeenLastCalledWith(false);
+ expect(screen.getByRole('button',{name:'Start print'})).toBeDisabled();
 });
 it('can retry a failed preview read without submitting another slice',async()=>{
  const calls=fixture();const real=fetch;let failed=false;

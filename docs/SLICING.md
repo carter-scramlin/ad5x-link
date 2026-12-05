@@ -69,6 +69,58 @@ All routes call the existing `authorize` function. Reads require `projects:read`
 10. `GET /api/v1/slices/{id}/preview`: bounded actual G0/G1 positive-extrusion segments, XYZ, tool and observed Z heights, estimates parsed from comments. Handles absolute/relative coordinates/extrusion, G92 resets and Orca `.123` numbers. Caps at 50,000 segments and marks truncation. G2/G3 are reported as unsupported motion rather than invented linear geometry. Custom start/end extrusion is not filtered out. Not a safety analyzer or complete G-code interpreter.
 11. `GET /api/v1/slices/{id}/metadata`: engine's actual result record (estimates, submission identities, inputs, statistics etc.), not fabricated totals.
 
+## Per-job strength and support settings
+
+`GET /api/v1/slicing/settings` (authenticated `projects:read`) returns:
+
+```json
+{
+  "available": true,
+  "fields": ["infill_percent", "wall_loops", "supports"],
+  "defaults": {"supports": "profile"},
+  "contract": {
+    "channel": "library.project.process",
+    "infill_percent": {"min": 0, "max": 100, "key": "sparse_infill_density", "unit": "%"},
+    "wall_loops": {"min": 1, "max": 12, "type": "integer", "key": "wall_loops"},
+    "supports": {"values": ["profile", "off", "on"], "key": "enable_support"}
+  },
+  "physical_printer_eligible": false
+}
+```
+
+Availability is restricted to the reachable, identity-pinned source/artifact contract inspected below. No configured worker returns `{ "available": false, "fields": [], "reason": "slicing_not_configured" }`; unavailable/unpinned identity returns the same with reason `slicing_engine_unavailable_or_unpinned`. This is a contract capability, not confirmation that every selected profile/model combination can slice. A snapshot also checks the selected profile's actual resolver result and export; ignored or non-project overrides fail `422 settings_override_unavailable` rather than silently slicing defaults.
+
+`POST /api/v1/slicing/snapshots` now additionally accepts:
+
+```json
+{
+  "selection": {"printer": "profile:...", "print": "profile:...", "filaments": ["profile:..."], "slots": ["slot:..."], "layerHeight": 0.2},
+  "nozzle": 0.4,
+  "settings": {"infill_percent": 37, "wall_loops": 4, "supports": "on"}
+}
+```
+
+All settings are optional. Omitted settings (or null) preserve the original snapshot bytes/schema and submission path. An empty object is valid. Omitted individual fields inherit their selected process/printer values; `supports=profile` deliberately creates **no** support override, `off` sends `enable_support="0"`, and `on` sends `"1"`. Infill is a finite JSON number in 0..100, walls a JSON integer in 1..12; booleans, numeric strings, fractional walls, unknown keys, scripts, raw `project` and arbitrary overrides are rejected. Infill is serialized to an Orca percent string and walls to an integer string. `on` enables the selected profile's automatic support behavior; it does not force supports where the engine finds no overhangs, select a support style, paint supports, or guarantee a printable model. Defaults for infill/walls are profile-dependent, not invented global constants.
+
+The original five-key `selection` stays strict and unchanged. Internally the app generates only `selection + {project:{process:<whitelisted overrides>}}` for the supported upstream resolver/export and multipart `library` channel. Source contracts: `server/resolve/job.go` (`Request.Project.Process`, applied with `project` provenance after printer print overrides), `server/resolve/answer.go` (`values`/`layers`), `server/http.go` (library resolver → `EngineValues()` → job overrides), and `server/profile_integrity.go` (captured submission library and overrides). No `PUT /api/library`, profile writes, printer writes, upload-to-printer or print-start routes are involved.
+
+Settings snapshots retain the exact requested `settings`, the effective process export bytes, `effective_settings={overrides:<exact Orca strings>,sources:<key to "project">}`, and `effective_settings_sha256` over canonical effective settings. Snapshot identity covers all of these plus the unchanged engine/library/profile provenance. Capture checks matching resolved values, project source layers and exported values. Validation re-resolves before submission and after completion; settings/provenance/hash tampering and drift fail. Completion requires captured submission `library.project.process` equality, matching unique engine override pairs, and matching resulting G-code config comments for every explicit override. Missing/conflicting G-code values fail `artifact_settings_mismatch` before an artifact is published. Unset/inherited keys remain protected by the existing full profile/library snapshot checks.
+
+### Real setting-change evidence
+
+Sanitized, checked-in evidence: [`evidence/slicing-settings.json`](evidence/slicing-settings.json). Actual native engine slices of the same closed 5 × 5 × 2 mm STL produced default G-code config **15% / 2 walls / support off**, then **37% / 4 walls / support on**. Both engine submissions, resolved process exports and downloaded G-code were checked; artifact hashes differ. The exact library SHA-256 before and after remained `386f007139ecec04a6f3508247e50407b9df63c8b9d54ae983e44689824ffe6d`. Full local, ignored evidence lives in `runtime/settings-evidence/<slice-id>/`. The sanitized file contains only hashes, run identifiers, byte counts and the three relevant config values, not credentials or full shared profiles.
+
+Reproduce only software slicing:
+
+```sh
+AD5X_TEST_PANCAKE_URL=http://cartercloud-pancakeslicer_server_1:6868 \
+AD5X_TEST_SETTINGS_EVIDENCE_DIR="$PWD/runtime/settings-evidence" \
+AD5X_TEST_SETTINGS_SUMMARY="$PWD/docs/evidence/slicing-settings.json" \
+.venv/bin/python -m pytest tests/slicing/test_real_slice.py::test_real_per_job_settings_preserve_library_and_change_gcode -q -s
+```
+
+The tiny cube verifies effective support configuration, **not** generated support geometry or physical printing. The capability remains software-only and every artifact remains physically ineligible.
+
 ## Source pin and actual upstream profile contracts
 
 Inspected checkout at `6b565e20d5d3edd76d657907d56d4903fb0d9c0f` (`v0.5.8`). Source GET/read inspection preceded all job creation. Live `/api/about` independently matched that revision.

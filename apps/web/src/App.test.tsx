@@ -1,10 +1,29 @@
-import {act,cleanup,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import App from './App';
 const status={mode:'mock',connected:true,state:'standby',temperatures:{extruder:{actual:22,target:0},bed:{actual:21,target:0}},progress:null,current_layer:null,filename:null,revision:'1',slots:[{slot:4,lane_id:'lane-x',material:'PLA',color:'#ff0000',present:null,active:false}]};
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 beforeEach(()=>{sessionStorage.clear();vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify(status))));});
+it.each([
+ {id:'p',kind:7}, {id:'p',kind:'unknown'}, {id:'../p',kind:'stl'},
+ {id:' ',kind:'stl'}, {id:'p',kind:'stl',filename:7}, {id:'p',kind:'stl',name:{}},
+ {id:'p',kind:'stl',created_at:[]}, {id:'p'},
+])('rejects malformed library records with a recoverable error: %j',async(project)=>{
+ sessionStorage.setItem('ad5x-token','test');
+ vi.stubGlobal('fetch',vi.fn(async(url)=>new Response(JSON.stringify(String(url).endsWith('/projects')?{projects:[project]}:status))));
+ render(<App/>);await userEvent.click(screen.getByRole('button',{name:'Library'}));
+ expect(await screen.findByText(/Invalid project response/)).toBeVisible();
+ expect(screen.queryByRole('button',{name:/^Prepare /})).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Refresh library'})).toBeEnabled();
+});
+it('opens Discover in light mode with four workspace destinations',()=>{
+ render(<App/>);
+ expect(screen.getByRole('button',{name:'Discover'})).toHaveAttribute('aria-current','page');
+ expect(screen.getByRole('button',{name:'Prepare'})).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Use dark theme'})).toBeInTheDocument();
+ expect(screen.queryByText('From idea')).not.toBeInTheDocument();
+});
 it('does not overlap polling while the previous status request is pending',async()=>{
  vi.useFakeTimers();sessionStorage.setItem('ad5x-token','test');
  vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})));
@@ -35,7 +54,7 @@ it('retries a timed-out lifecycle-bound poll and cancels pending work on unmount
 it('clears connected telemetry after a failed refresh and recovers on the next poll',async()=>{
  vi.useFakeTimers();sessionStorage.setItem('ad5x-token','test');
  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(status))).mockRejectedValueOnce(new Error('offline')).mockImplementation(async()=>new Response(JSON.stringify(status))));
- render(<App/>);
+ render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Printer'}));
  await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
  expect(screen.getByText(/Printer connected/)).toBeInTheDocument();
  await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
@@ -56,11 +75,35 @@ it('connects using a session-only bearer token and labels simulated telemetry',a
  expect(fetch).toHaveBeenCalledWith('/api/v1/printers/ad5x/status',expect.objectContaining({headers:expect.objectContaining({Authorization:'Bearer session-secret'})}));
  expect(sessionStorage.getItem('ad5x-token')).toBe('session-secret');
  expect(window.localStorage.getItem('ad5x-token')).toBeNull();
+ await user.click(screen.getByRole('button',{name:'Prepare'}));
  expect(screen.getByRole('button',{name:'Slice model'})).toBeDisabled();
+});
+it.each(['post','detail','identity'])('rejects an invalid upload %s response and allows retry',async(phase)=>{
+ sessionStorage.setItem('ad5x-token','test');let invalid=true;
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  const path=String(url);let data:unknown=status;
+  const valid={id:'p',filename:'part.stl',kind:'stl'};
+  if(path.endsWith('/projects'))data=options?.method==='POST'?(invalid&&phase==='post'?{...valid,kind:7}:valid):{projects:[]};
+  else if(path.endsWith('/projects/p'))data=invalid?(phase==='identity'?{...valid,id:'other'}:{...valid,filename:{}}):valid;
+  return new Response(JSON.stringify(data));
+ }));
+ render(<App/>);const user=userEvent.setup();
+ const upload=()=>user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'part.stl'));
+ await upload();expect(await screen.findByText(/Invalid project response/)).toBeVisible();
+ expect(screen.queryByText('Selected original: part.stl')).not.toBeInTheDocument();
+ expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeEnabled();
+ invalid=false;await upload();expect(await screen.findByText('Selected original: part.stl')).toBeVisible();
+});
+it('selects the validated fetched project rather than the upload summary',async()=>{
+ sessionStorage.setItem('ad5x-token','test');
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>new Response(JSON.stringify(String(url).endsWith('/projects')?(options?.method==='POST'?{id:'p',filename:'summary.stl',kind:'stl'}:[]):String(url).endsWith('/projects/p')?{id:'p',filename:'canonical.stl',kind:'stl'}:status))));
+ render(<App/>);await userEvent.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'part.stl'));
+ expect(await screen.findByText('Selected original: canonical.stl')).toBeVisible();
+ expect(screen.queryByText('Selected original: summary.stl')).not.toBeInTheDocument();
 });
 it('imports an original STL into the application library without starting a print',async()=>{
  sessionStorage.setItem('ad5x-token','upload-token');
- vi.stubGlobal('fetch',vi.fn(async(url,options)=>new Response(JSON.stringify(String(url).endsWith('/projects')?(options?.method==='POST'?{id:'p-1',filename:'part.stl',kind:'stl'}:{projects:[{id:'p-1',filename:'part.stl',kind:'stl'}]}):status))));
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>new Response(JSON.stringify(String(url).endsWith('/projects')?(options?.method==='POST'?{id:'p-1',filename:'part.stl',kind:'stl'}:{projects:[{id:'p-1',filename:'part.stl',kind:'stl'}]}):String(url).endsWith('/projects/p-1')?{id:'p-1',filename:'part.stl',kind:'stl'}:status))));
  render(<App/>);const user=userEvent.setup();
  await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid test\nendsolid test'],'part.stl',{type:'model/stl'}));
  await screen.findByText('Imported part.stl');
@@ -74,7 +117,7 @@ it('imports an original STL into the application library without starting a prin
 });
 it('clears the previous session library and import message on reconnect',async()=>{
  sessionStorage.setItem('ad5x-token','old');
- vi.stubGlobal('fetch',vi.fn(async(url,options)=>new Response(JSON.stringify(String(url).includes('/projects')?(options?.method==='POST'?{id:'old',filename:'old.stl'}:{projects:[{id:'old',filename:'old.stl'}]}):status))));
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>new Response(JSON.stringify(String(url).includes('/projects')?(options?.method==='POST'?{id:'old',filename:'old.stl',kind:'stl'}:String(url).endsWith('/projects/old')?{id:'old',filename:'old.stl',kind:'stl'}:{projects:[{id:'old',filename:'old.stl',kind:'stl'}]}):status))));
  render(<App/>);const user=userEvent.setup();
  await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'old.stl'));
  await screen.findByText('Imported old.stl');
@@ -109,13 +152,13 @@ it.each(['post','detail'])('ignores an old upload %s result without affecting a 
    oldSignal=options?.signal;return new Promise<Response>(resolve=>{finish=resolve;});
   }
   if(!old&&options?.method==='POST')return new Promise<Response>(()=>{});
-  return new Response(JSON.stringify({id:'old',filename:'old.stl'}));
+  return new Response(JSON.stringify({id:'old',filename:'old.stl',kind:'stl'}));
  });vi.stubGlobal('fetch',fetchMock);
  render(<App/>);const user=userEvent.setup();
  await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'old.stl'));
  await user.click(screen.getByRole('button',{name:'Printer'}));await user.click(screen.getByRole('button',{name:'Disconnect session'}));
  await user.type(screen.getByLabelText('Access token'),'new');await user.click(screen.getByRole('button',{name:'Connect'}));
- await user.click(screen.getByRole('button',{name:'Print'}));
+ await user.click(screen.getByRole('button',{name:'Prepare'}));
  expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeEnabled();
  await user.upload(screen.getByLabelText('Choose STL, 3MF or G-code'),new File(['solid'],'new.stl'));
  await act(async()=>{finish(new Response('{"id":"old","filename":"old.stl"}'));});
@@ -126,7 +169,7 @@ it.each(['post','detail'])('ignores an old upload %s result without affecting a 
 });
 it('blocks replacing the project while slice workspace work is pending',async()=>{
  sessionStorage.setItem('ad5x-token','test');vi.stubGlobal('fetch',vi.fn(async(url)=>String(url).endsWith('/profiles')?new Promise<Response>(()=>{}):new Response(JSON.stringify(status))));
- render(<App/>);await userEvent.click(screen.getByRole('button',{name:'Load engine profiles'}));
+ render(<App/>);await userEvent.click(screen.getByRole('button',{name:'Prepare'}));await userEvent.click(screen.getByRole('button',{name:'Load engine profiles'}));
  expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeDisabled();
 });
 it('blocks profile capture and slicing of A while upload B is pending',async()=>{
@@ -160,4 +203,48 @@ it('lets an invalid session token be replaced immediately',async()=>{
  await userEvent.click(screen.getByRole('button',{name:'Change access token'}));
  expect(screen.getByLabelText('Access token')).toBeInTheDocument();
  expect(sessionStorage.getItem('ad5x-token')).toBeNull();
+});
+it('imports a discovered file and opens Prepare without a printer write',async()=>{
+ sessionStorage.setItem('ad5x-token','t');const model={id:'42',source:'printables',title:'Desk tray',author:'Alex',thumbnail_url:null,source_url:'https://www.printables.com/model/42',license:'CC BY',download_mode:'direct'};
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  const path=String(url);let data:unknown=status;
+  if(path.includes('/models/search'))data={items:[model],sources:[],has_more:false};
+  else if(path.endsWith('/files'))data={files:[{id:'f',name:'tray.stl',kind:'stl',size_bytes:30,importable:true}],source_url:model.source_url};
+  else if(path.endsWith('/models/import')||path.endsWith('/projects/p'))data={id:'p',filename:'tray.stl',kind:'stl'};
+  else if(path.endsWith('/projects'))data={projects:[{id:'p',filename:'tray.stl',kind:'stl'}]};
+  return new Response(JSON.stringify(data));
+ }));
+ render(<App/>);const user=userEvent.setup();await user.type(screen.getByRole('searchbox'),'tray');await user.click(screen.getByRole('button',{name:'Search'}));await user.click(await screen.findByRole('button',{name:'Choose files for Desk tray'}));await user.click(await screen.findByLabelText(/tray.stl/));await user.click(screen.getByRole('button',{name:'Import selected file'}));
+ await screen.findByText('Selected original: tray.stl');expect(screen.getByRole('button',{name:'Prepare'})).toHaveAttribute('aria-current','page');
+ expect(vi.mocked(fetch).mock.calls.some(([url,options])=>String(url).includes('/printers/')&&options?.method==='POST')).toBe(false);
+});
+const discoveredModel={id:'42',source:'printables',title:'Desk tray',author:'Alex',thumbnail_url:null,source_url:'https://www.printables.com/model/42',license:'CC BY',download_mode:'direct'};
+const discoveredFile={id:'f',name:'tray.stl',kind:'stl',size_bytes:30,importable:true};
+async function chooseDiscovered(){
+ const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'Discover'}));await user.type(screen.getByRole('searchbox'),'tray');await user.click(screen.getByRole('button',{name:'Search'}));await user.click(await screen.findByRole('button',{name:'Choose files for Desk tray'}));await user.click(await screen.findByLabelText(/tray.stl/));return user;
+}
+it('keeps slice work mounted and gates discovered imports across navigation',async()=>{
+ sessionStorage.setItem('ad5x-token','t');
+ vi.stubGlobal('fetch',vi.fn(async(url)=>{
+  const path=String(url);if(path.endsWith('/profiles'))return new Promise<Response>(()=>{});
+  return new Response(JSON.stringify(path.includes('/models/search')?{items:[discoveredModel],sources:[],has_more:false}:path.endsWith('/files')?{files:[discoveredFile],source_url:discoveredModel.source_url}:status));
+ }));
+ render(<App/>);const user=await chooseDiscovered();await user.click(screen.getByRole('button',{name:'Prepare'}));await user.click(screen.getByRole('button',{name:'Load engine profiles'}));await user.click(screen.getByRole('button',{name:'Discover'}));expect(screen.getByRole('button',{name:'Import selected file'})).toBeDisabled();expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeDisabled();
+ await user.click(screen.getByRole('button',{name:'Prepare'}));expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeDisabled();
+});
+it('blocks prepare controls while a discovered import is pending and discards its old-session result',async()=>{
+ sessionStorage.setItem('ad5x-token','old');let finish!:(response:Response)=>void;let oldSignal:AbortSignal|undefined|null;
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  const path=String(url);if(path.endsWith('/models/import')){oldSignal=options?.signal;return new Promise<Response>(r=>{finish=r;});}
+  return new Response(JSON.stringify(path.includes('/models/search')?{items:[discoveredModel],sources:[],has_more:false}:path.endsWith('/files')?{files:[discoveredFile],source_url:discoveredModel.source_url}:path.endsWith('/projects')?{projects:[]}:status));
+ }));
+ render(<App/>);const user=await chooseDiscovered();await user.click(screen.getByRole('button',{name:'Import selected file'}));await user.click(screen.getByRole('button',{name:'Prepare'}));expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeDisabled();
+ await user.click(screen.getByRole('button',{name:'Printer'}));await user.click(screen.getByRole('button',{name:'Disconnect session'}));await user.type(screen.getByLabelText('Access token'),'new');await user.click(screen.getByRole('button',{name:'Connect'}));await act(async()=>finish(new Response(JSON.stringify({id:'old',filename:'private-old.stl',kind:'stl'}))));
+ expect(oldSignal?.aborted).toBe(true);expect(screen.queryByText('Imported tray.stl')).not.toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Prepare'}));expect(screen.queryByText('Selected original: private-old.stl')).not.toBeInTheDocument();expect(screen.getByRole('button',{name:'Load engine profiles'})).toBeEnabled();expect(screen.getByLabelText('Choose STL, 3MF or G-code')).toBeEnabled();
+});
+it('does not expose stale model search results after a token change',async()=>{
+ sessionStorage.setItem('ad5x-token','old');let finish!:(response:Response)=>void;
+ vi.stubGlobal('fetch',vi.fn(async(url)=>String(url).includes('/models/search')?new Promise<Response>(r=>{finish=r;}):new Response(JSON.stringify(status))));
+ render(<App/>);const user=userEvent.setup();await user.type(screen.getByRole('searchbox'),'tray');await user.click(screen.getByRole('button',{name:'Search'}));await user.click(screen.getByRole('button',{name:'Printer'}));await user.click(screen.getByRole('button',{name:'Disconnect session'}));await user.type(screen.getByLabelText('Access token'),'new');await user.click(screen.getByRole('button',{name:'Connect'}));await user.click(screen.getByRole('button',{name:'Discover'}));
+ await act(async()=>finish(new Response(JSON.stringify({items:[discoveredModel],sources:[],has_more:false}))));expect(screen.queryByText('Desk tray')).not.toBeInTheDocument();expect(screen.getByRole('searchbox')).toHaveValue('');
 });

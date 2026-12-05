@@ -91,7 +91,7 @@ def validate_submission(job, snapshot):
     artifact = submission.get('artifact', {})
     if (not submission or request.get('force_planar') is not True
         or any(library.get(k) != v for k, v in snapshot['selection'].items())
-        or library.get('project', {}) != {}
+        or library.get('project', {}) != Pancake.resolver_selection(snapshot).get('project', {})
         or any(artifact.get(k) != manifest.get(k) for k in ('binary_sha256', 'resources_sha256', 'source_sha'))
         or job.get('record', {}).get('inputs', {}).get('mode') != 'off'):
         raise ValueError('submission_identity_mismatch')
@@ -100,6 +100,12 @@ def validate_submission(job, snapshot):
     if isinstance(machine.get('nozzle_diameter'), str):
         machine['nozzle_diameter'] = [machine['nozzle_diameter']]
     validate_machine(machine, snapshot['nozzle'])
+    if 'settings' in snapshot:
+        pairs = submission.get('overrides', [])
+        effective = snapshot['effective_settings']['overrides']
+        for key, value in effective.items():
+            if [p for p in pairs if isinstance(p, list) and len(p) == 2 and p[0] == key] != [[key, value]]:
+                raise ValueError('submission_settings_mismatch')
 
 
 def preview(raw, max_segments=50000):
@@ -193,24 +199,70 @@ class Pancake:
             or not all(isinstance(v, str) and 1 <= len(v) <= 200 for v in [selection['printer'], selection['print'], *selection['filaments'], *selection['slots']])
             or not isinstance(selection['layerHeight'], (int, float)) or not 0.05 <= selection['layerHeight'] <= 0.6):
             raise ValueError('invalid_profile_selection')
-    def snapshot(self, selection, nozzle):
+    @staticmethod
+    def setting_overrides(settings):
+        if not isinstance(settings, dict) or set(settings) - {'infill_percent', 'wall_loops', 'supports'}:
+            raise ValueError('invalid_slice_settings')
+        out = {}
+        if 'infill_percent' in settings:
+            n = settings['infill_percent']
+            if isinstance(n, bool) or not isinstance(n, (int, float)) or not 0 <= n <= 100 or not math.isfinite(n):
+                raise ValueError('invalid_slice_settings')
+            out['sparse_infill_density'] = format(n, '.15g') + '%'
+        if 'wall_loops' in settings:
+            n = settings['wall_loops']
+            if type(n) is not int or not 1 <= n <= 12:
+                raise ValueError('invalid_slice_settings')
+            out['wall_loops'] = str(n)
+        if 'supports' in settings:
+            if settings['supports'] not in ('profile', 'off', 'on'):
+                raise ValueError('invalid_slice_settings')
+            if settings['supports'] != 'profile':
+                out['enable_support'] = '1' if settings['supports'] == 'on' else '0'
+        return out
+
+    @staticmethod
+    def resolver_selection(snapshot):
+        selection = dict(snapshot['selection'])
+        if 'settings' in snapshot:
+            selection['project'] = {'process': Pancake.setting_overrides(snapshot['settings'])}
+        return selection
+
+    def snapshot(self, selection, nozzle, *, settings=None):
         self.validate_selection(selection)
+        overrides = self.setting_overrides(settings) if settings is not None else None
+        resolved_selection = dict(selection)
+        if overrides is not None:
+            resolved_selection['project'] = {'process': overrides}
         identity = self.identity()
         library = self.request('GET', '/api/library')
         profiles = {}
         for kind in ['machine', 'process'] + ['filament'] * len(selection['filaments']):
             slot = sum(k.startswith('filament:') for k in profiles) if kind == 'filament' else 0
-            raw = self.request('POST', '/api/library/export', json={'kind': 'current', 'selection': selection, 'type': kind, 'slot': slot})
+            raw = self.request('POST', '/api/library/export', json={'kind': 'current', 'selection': resolved_selection, 'type': kind, 'slot': slot})
             value = json.loads(raw)
             if kind == 'machine':
                 validate_machine(value, nozzle)
             self.validate_scripts(value)
             profiles[f'filament:{slot}' if kind == 'filament' else kind] = pack(raw)
+        extra = {}
+        if overrides is not None:
+            answer = json.loads(self.request('POST', '/api/resolve', json=resolved_selection))['print']
+            self.validate_scripts(mapping(answer.get('values')))
+            exported = json.loads(unpack(profiles['process']))
+            if answer.get('status', {}).get('ok') is not True or any(
+                answer.get('values', {}).get(k) != v or answer.get('layers', {}).get(k, {}).get('project') != v
+                or exported.get(k) != v for k, v in overrides.items()
+            ):
+                raise ValueError('settings_override_unavailable')
+            effective = {'overrides': overrides, 'sources': {k: 'project' for k in overrides}}
+            extra = {'settings': dict(settings), 'effective_settings': effective,
+                     'effective_settings_sha256': hashlib.sha256(canonical(effective)).hexdigest()}
         if self.request('GET', '/api/library') != library:
             raise ValueError('profile_changed')
         return {'schema': 1, 'engine': identity, 'selection': selection, 'nozzle': nozzle,
                 'library': pack(library), 'profiles': profiles, 'physical_printer_eligible': False,
-                'verification': 'engine_feasibility_only_not_proven_AD5X'}
+                'verification': 'engine_feasibility_only_not_proven_AD5X', **extra}
 
     @staticmethod
     def validate_scripts(value):
@@ -240,7 +292,7 @@ class Pancake:
         for entry in profiles.values():
             self.validate_scripts(mapping(json.loads(unpack(entry))))
         mapping(json.loads(unpack(snapshot['library'])))
-        live = self.snapshot(snapshot['selection'], snapshot['nozzle'])
+        live = self.snapshot(snapshot['selection'], snapshot['nozzle'], settings=snapshot.get('settings'))
         if canonical(live) != canonical(snapshot):
             raise ValueError('profile_or_engine_changed')
 
@@ -295,7 +347,7 @@ class Pancake:
                 result['status'] = 'cancelled'
                 return result
             self.request('PUT', '/api/blobs/' + digest, content=model)
-            fields = {'library': json.dumps(snapshot['selection']), 'files': json.dumps([{'name': filename, 'sha256': digest}]),
+            fields = {'library': json.dumps(self.resolver_selection(snapshot)), 'files': json.dumps([{'name': filename, 'sha256': digest}]),
                       'force_planar': '1', 'output': 'gcode', 'filename': 'ad5x-link-' + identifier}
             marker.write_bytes(canonical({'id': None, 'key': 'ad5x-link-' + identifier}))
             job = json.loads(self.request('POST', '/api/jobs', files={k: (None, v) for k, v in fields.items()},
@@ -336,6 +388,10 @@ class Pancake:
             raw = self.request('GET', '/api/jobs/' + remote + '/download', limit=64 * 1024 * 1024)
             if b'\x00' in raw or not re.search(rb'(?m)^G[01]\s', raw):
                 raise ValueError('invalid_gcode_artifact')
+            for key, value in snapshot.get('effective_settings', {}).get('overrides', {}).items():
+                observed = re.findall(rb'(?m)^; ' + re.escape(key.encode()) + rb' = ([^\r\n]*)\r?$', raw)
+                if not observed or any(item.decode() != value for item in observed):
+                    raise ValueError('artifact_settings_mismatch')
             (directory / 'result.gcode').write_bytes(raw)
             extracted = preview(raw)
             (directory / 'preview.json').write_bytes(canonical(extracted))

@@ -1,0 +1,43 @@
+{
+  "scope": "Real public search/import and Umbrel software slicing, not physical acceptance",
+  "source": "Printables",
+  "source_url": "https://www.printables.com/model/3161",
+  "source_file": "3dbenchy.stl",
+  "project_id": "6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e",
+  "snapshot_id": "f754281f4b7419d048241d4cc2ca8220fcea3992633abc5bbcbfd4485153670a",
+  "slice_id": "57c64955a0f54890a06ed917403bc648",
+  "settings": {
+    "infill_percent": 37,
+    "wall_loops": 4,
+    "supports": "off"
+  },
+  "actual_gcode_settings": {
+    "sparse_infill_density": "37%",
+    "wall_loops": "4",
+    "enable_support": "0"
+  },
+  "artifact_bytes": 3575907,
+  "artifact_sha256": "5ec56fe5eed28115e15eeffc4de407a51983f29a6b3301d9c0547542dad4c657",
+  "rendered_preview_segments": 1656,
+  "provenance": {
+    "sources": [
+      {
+        "source": "printables",
+        "model_id": "3161",
+        "file_id": "49068",
+        "title": "3D BENCHY",
+        "author": "Prusa Research",
+        "license": "Creative Commons — Public Domain",
+        "source_url": "https://www.printables.com/model/3161",
+        "filename": "3dbenchy.stl"
+      }
+    ]
+  },
+  "post_paths": [
+    "/api/v1/models/import",
+    "/api/v1/slicing/snapshots",
+    "/api/v1/projects/6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e/slices"
+  ],
+  "physical_printer_eligible": false,
+  "printer_mutations": 0
+}

@@ -1,6 +1,12 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {request} from './api';
+import {request,validateProject} from './api';
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+it.each(['stl','project3mf','sliced3mf','gcode'])('accepts minimal %s projects without extra display fields',kind=>{
+ expect(validateProject({id:'p-1',kind})).toEqual({id:'p-1',kind});
+});
+it.each([null,[],{}, {id:'',kind:'stl'}, {id:'p/q',kind:'stl'}, {id:'p',kind:'STL'}, {id:'p',kind:'stl',filename:null}])('rejects unsafe project records: %j',value=>{
+ expect(()=>validateProject(value)).toThrow('Invalid project response');
+});
 function stalledFetch(){
  const fetch=vi.fn((_url:unknown,options?:RequestInit)=>new Promise<Response>((_resolve,reject)=>{
   const signal=options?.signal;

@@ -56,6 +56,8 @@ def create_app(data_dir=None, transport=None):
     app.state.authorize = install_auth(app, app.state.store)
     from services.api.projects import install_projects
     install_projects(app, app.state.store, app.state.authorize)
+    from services.api.model_sources import install_model_sources
+    install_model_sources(app, app.state.store, app.state.authorize)
     from services.api.slicing import install_slicing
     install_slicing(app, app.state.store, app.state.authorize)
     from services.api.limits import RequestLimit
