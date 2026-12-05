@@ -1,6 +1,15 @@
 # Implementation status — Discover / Prepare redesign
 
-**Product incomplete.** This checkpoint implements real software slicing and client packages, not a hardware-qualified printing product or a deployed/released Umbrel app. `PRODUCT_SPEC.md` remains the acceptance contract.
+**Product incomplete; isolated Umbrel preview deployed.** Real discovery, software slicing and browser preview work on the installed development preview. This is not a hardware-qualified printing product. `PRODUCT_SPEC.md` remains the acceptance contract.
+
+## Installed Umbrel preview
+
+- `cartercloud-ad5x-link-preview` version `0.1.0-dev.3` is ready at `http://10.0.0.19:8394` / `http://umbrel.local:8394`, with its own icon, port and persistent data. Original beta, existing Pancake and printer configuration are preserved.
+- Deployed runtime source `40c5a9afdd36b63c99bf416feda754f9d4a5a595` passed Checks and actual container build/auth/storage/restart/recreation gates before publication. Public digest and installed image readback match. See `UMBREL_PREVIEW.md` for exact provenance and run links.
+- Pinned Pancake 0.5.8 remains supported; independently verified 0.5.11 adds its exact complete identity and typed JSON contract. Parent actual-engine integration: **2 passed**; full Python: **530 passed, 2 skipped, 36 subtests**. Latest web checkpoint: **160 passed**, build and four responsive widths passed.
+- Actual installed browser workflow completed real Printables search/import, profiles/settings, software slicing, real toolpath preview and artifact download. Selected 37% infill, four walls and supports off matched the generated footer. Downloaded artifact: **3,581,639 bytes**. Authentication, model provenance and completed artifact/hash survived a preview-only restart. See `evidence/native-umbrel-workflow.json`.
+- Browser automation used the installed private-network server. Public Umbrel login redirects were separately verified; no proxy authentication was disabled and no credentials are published.
+- Physical-printer eligibility remains false; zero physical printer mutations. Remote handset access, native Android/Orca qualification and supervised hardware acceptance remain separate gates.
 
 ## Discover / Prepare redesign checkpoint
 
@@ -13,7 +22,7 @@
 - Review regression fixes: changing settings or refreshing profiles clears prior results/downloads; immediate failed/cancelled submissions recover the workspace; malformed project/readback records fail with recoverable errors; oversized provider IDs are rejected and file IDs deduplicated.
 - A concurrent Python/browser verification run hit the pre-existing worker test's child-start timing assertion (descendant did not start before the short timeout). Serial reruns passed all 14 worker tests and the full 302-test Python suite; no worker implementation/test changes were made. Browser tooling also emitted Node's `module.register()` deprecation warning.
 - The newly redesigned web assets have **not** been rebundled into the previous Android APK. Older downloadable APK/source bundles are the previous checkpoint, not this redesign.
-- No physical printer upload/start/control and no production deployment/publication. Main-Umbrel deployment access and GitHub authorization remain separate acceptance gates. The local server is container-only, not a usable phone deployment.
+- No physical printer upload/start/control. The isolated development preview is now published and installed; this does not promote the original beta or qualify physical printing. The historical local test server remains container-only; use the installed Umbrel URL above.
 
 The sections below preserve the previous client's verification history and remaining acceptance boundaries; older hashes/counts describe that earlier checkpoint.
 
@@ -28,7 +37,7 @@ The sections below preserve the previous client's verification history and remai
 - Development-signed Android APK with bundled shared UI, private-origin transport, native pairing/Keystore implementation and picker/share code. Actual build/signature checks succeed; on-device acceptance has not succeeded.
 - Experimental Orca Python Script bundle with scoped pairing, status and explicit project/exported-artifact upload. Its transport and simulated-host contract tests pass; actual host loading/export has not passed.
 
-## Latest parent-run evidence
+## Historical pre-redesign evidence
 
 | Check | Observed result |
 |---|---|
@@ -63,21 +72,21 @@ Independent backend and client re-reviews approved the recovered fixes within th
 
 ## Runtime, repositories and rollback
 
-Application source: `/opt/data/profiles/ada/projects/ad5x-link`, branch `feat/discover-prepare-redesign`, based on checkpoint `feb3bdb`. Use `git log -1` for the latest committed identity. The tested URL `http://127.0.0.1:18393/` is container-local only, not a phone-accessible deployment; the test server is not supervised and may be stopped between sessions.
+Application source: `/opt/data/profiles/ada/projects/ad5x-link`, branch `feat/discover-prepare-redesign`, based on checkpoint `feb3bdb`. Use `UMBREL_PREVIEW.md` for the deployed runtime commit/digest; later documentation commits are not new installed images. The historical URL `http://127.0.0.1:18393/` is container-local only and may be stopped; use the installed Umbrel URL above.
 
 Private bootstrap configuration, state and actual engine evidence are under ignored `runtime/`; signing material is outside the repository. Never publish them. Client artifacts contain no server/admin secrets. Rebuild the APK after any shared-UI change and identify it by its checksum and signer, not only its reused development filename.
 
-Store checkout: `/opt/data/profiles/ada/projects/umbrel-cloud-store`, development branch, documentation-only local commit `6c89d6b`. No installable root entry or production update was published. A development APK copy was placed in Umbrel `/Home/Downloads/` during a test attempt; that earlier copy may not match the newest rebuilt artifact.
+Store checkout: `/opt/data/profiles/ada/projects/umbrel-cloud-store`. Isolated preview packaging was published through merged PRs 2 and 3; original `cartercloud-ad5x-link` and `.github` tracked bytes are unchanged from the fetched baseline. A development APK copy was placed in Umbrel `/Home/Downloads/` during a historical test; it does not contain the redesigned browser assets.
 
-To undo this app runtime, stop only its Uvicorn process. Preserve the complete owned data directory/volume: database, original objects, snapshots, slices and print reservations. Restore database and artifacts together. Do not delete or expire reservations automatically, downgrade a newer DB in place, or remove unrelated applications. No printer configuration rollback is required.
+To stop the deployed preview, stop only `cartercloud-ad5x-link-preview` through Umbrel; stopping a historical Uvicorn sandbox does not stop the installed app. Preserve the complete owned data directory/volume: database, original objects, snapshots, slices and print reservations. Restore database and artifacts together. Native downgrade/rollback has not been qualified. Do not delete reservations automatically, downgrade a newer DB in place, or remove unrelated applications. No printer configuration rollback is required.
 
 ## Milestone status and next gates
 
 - **M0:** implemented.
-- **M1:** monitoring/pairing API implemented; authenticated isolated Umbrel deployment, camera, full phone pairing and remote handset access pending.
+- **M1:** monitoring/pairing API and authenticated isolated Umbrel preview implemented; camera, full phone pairing and remote handset access pending.
 - **M2:** actual planar STL slicing and preview implemented; proven profile import/comparison, project/multicolor editing/qualification and printer upload-only pending.
 - **M3:** local transaction foundation/mock tests implemented; real transport, complete lifecycle/reconciliation and all supervised physical acceptance pending.
 - **M4:** experimental genuine Script bundle and companion exist; real host acceptance, selected sliced-plate hooks, material synchronization and shared mapping handoff pending.
-- **M5:** development APK, bundle, Dockerfile/Compose and checks configuration exist; container runtime/upgrade/rollback, secure remote PWA, device acceptance, release pipeline execution and GitHub/store publication pending.
+- **M5:** development APK/bundle and actual CI-built/digest-pinned isolated Umbrel preview published/installed; container auth/storage/restart/recreation and native preview update verified. Native rollback, secure remote PWA, device acceptance and hardware-qualified release remain pending.
 
-Next: build/run isolated services using a valid main-Umbrel deployment route; complete GitHub authorization when ready to publish; validate container ownership/auth/isolation/persistence; qualify proven profiles/nozzle and a real Orca/Android runtime; then schedule supervised upload-only and physical test categories. Keep reservations and ambiguous starts conservative until lifecycle reconciliation is implemented. No unattended prints and no premature production release.
+Next: verify the user's remote handset route, qualify proven profiles/nozzle and a real Orca/Android runtime, then schedule separately authorized supervised upload-only and physical test categories. Keep reservations and ambiguous starts conservative until lifecycle reconciliation is implemented. No unattended prints or claims of hardware qualification.

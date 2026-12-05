@@ -1,0 +1,109 @@
+{
+  "deployment": {
+    "app_id": "cartercloud-ad5x-link-preview",
+    "version": "0.1.0-dev.3",
+    "state": "ready",
+    "url": "http://umbrel.local:8394",
+    "image": "ghcr.io/carter-scramlin/ad5x-link-preview:0.1.0-dev.2-40c5a9afdd36b63c99bf416feda754f9d4a5a595@sha256:e262ea43ee57bcc5dd1846346c40949ffd7e02d42243329364e0e83ff6faef98",
+    "existing_library_preserved": true,
+    "credential_stable": true,
+    "verified_engine_profiles": 200,
+    "project_ids": [
+      "6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e"
+    ],
+    "printer_mutations": 0
+  },
+  "browser_workflow": {
+    "scope": "Real public search/import and Umbrel software slicing, not physical acceptance",
+    "source": "Printables",
+    "source_url": "https://www.printables.com/model/3161",
+    "source_file": "3dbenchy.stl",
+    "project_id": "6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e",
+    "snapshot_id": "8d198324802db4f758264686fddeb9b4e2cacb5f7269fc34aaea39be32fdde7c",
+    "slice_id": "7913966fd6c84f63b74372cd064a9ef5",
+    "settings": {
+      "infill_percent": 37,
+      "wall_loops": 4,
+      "supports": "off"
+    },
+    "actual_gcode_settings": {
+      "sparse_infill_density": "37%",
+      "wall_loops": "4",
+      "enable_support": "0"
+    },
+    "artifact_bytes": 3581639,
+    "artifact_sha256": "c30e6c554f86fbfc494c2b32a97e8885f450351151c6c26c8d18f9e9bebc622c",
+    "rendered_preview_segments": 1656,
+    "provenance": {
+      "sources": [
+        {
+          "source": "printables",
+          "model_id": "3161",
+          "file_id": "49068",
+          "title": "3D BENCHY",
+          "author": "Prusa Research",
+          "license": "Creative Commons — Public Domain",
+          "source_url": "https://www.printables.com/model/3161",
+          "filename": "3dbenchy.stl"
+        }
+      ]
+    },
+    "post_paths": [
+      "/api/v1/models/import",
+      "/api/v1/slicing/snapshots",
+      "/api/v1/projects/6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e/slices"
+    ],
+    "physical_printer_eligible": false,
+    "printer_mutations": 0
+  },
+  "restart": {
+    "app_id": "cartercloud-ad5x-link-preview",
+    "version": "0.1.0-dev.3",
+    "state": "ready",
+    "url": "http://umbrel.local:8394",
+    "native_restart_metadata_provenance": "passed",
+    "app_password_stable": true,
+    "missing_wrong_token_rejected_after_restart": true,
+    "umbrel_login_proxy": {
+      "status": 302,
+      "redirect_path": "/app-auth"
+    },
+    "projects": [
+      {
+        "metadata": {
+          "id": "6ab57f1c3f8e86bc3cbd302c6fa6270acf06277c6335454e922419c25d42e97e",
+          "filename": "3dbenchy.stl",
+          "kind": "stl",
+          "size": 11285384,
+          "plates": []
+        },
+        "provenance": {
+          "sources": [
+            {
+              "source": "printables",
+              "model_id": "3161",
+              "file_id": "49068",
+              "title": "3D BENCHY",
+              "author": "Prusa Research",
+              "license": "Creative Commons — Public Domain",
+              "source_url": "https://www.printables.com/model/3161",
+              "filename": "3dbenchy.stl"
+            }
+          ]
+        }
+      }
+    ],
+    "original_bytes_after_native_restart": "not directly read; actual-image CI covers exact bytes",
+    "completed_artifact_persistent": {
+      "slice_id": "7913966fd6c84f63b74372cd064a9ef5",
+      "bytes": 3581639,
+      "sha256": "c30e6c554f86fbfc494c2b32a97e8885f450351151c6c26c8d18f9e9bebc622c"
+    },
+    "slicing": "native software workflow passed; physical printing remains disabled",
+    "printer_mutations": 0
+  },
+  "runtime_source_commit": "40c5a9afdd36b63c99bf416feda754f9d4a5a595",
+  "container_ci": "https://github.com/carter-scramlin/ad5x-link/actions/runs/47559617768",
+  "checks_ci": "https://github.com/carter-scramlin/ad5x-link/actions/runs/47559617767",
+  "scope": "Actual installed Umbrel software workflow; private-network browser and separately protected public proxy; no physical printing"
+}
