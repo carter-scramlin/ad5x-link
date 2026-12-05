@@ -1,4 +1,4 @@
-"""Pinned Pancake 0.5.8 planar-only adapter. No printer transport."""
+"""Pinned Pancake 0.5.8/0.5.11 planar-only adapter. No printer transport."""
 import base64
 import hashlib
 import json
@@ -67,6 +67,24 @@ REVISION = '6b565e20d5d3edd76d657907d56d4903fb0d9c0f'
 BINARY = 'f65f4cc0971700fc3505f5f8474ab220794fff8361246d9ab30dbdf9d00125de'
 RESOURCES = '091d881003be2ac3cc2e61b59b33f0023d7de0a714ce528d76d8e17afe2f9b06'
 
+# Complete tuples only: about revision, source archive SHA256, publication
+# revision, binary SHA256, resources SHA256, engine source SHA. Never combine
+# independently accepted fields or trust a self-reported version/image tag.
+# 0.5.11: https://github.com/ZimengXiong/PancakeSlicer/releases/tag/v0.5.11
+# qualification.json from PancakeSlicer-linux-x64-qualification.zip, SHA256
+# 9fb31d7550539f4b58e97bae0890dd8c22060472931bad9529ba46f9ea0026d7.
+# Archive SHA256 reproduced from the public tag with git archive --format=tar.gz.
+QUALIFIED_IDENTITIES = (
+    (REVISION, 'f5180e5ecdf4ac914c303ff0eebc66c5ff01b1ff1cc0f6e8fb0b8e59c3818cec',
+     REVISION, BINARY, RESOURCES, 'c705e8304592c902205c13e4e28c9d7af974d365'),
+    ('4a1592a0db934765c4da382a38e1fccdd57c977a',
+     'ca892321264e92bf5d7a3943503eb3965c349e9e3e0a204aef8121772419dc7e',
+     '4a1592a0db934765c4da382a38e1fccdd57c977a',
+     '6277833e9c95c2004246f309814234c0b5d9c0bf60ef80a02f16a923ac1065b1',
+     'cfeeb50d15685b1180ac90517a010a42286e220075b7d3adfe14d1553b7e198e',
+     'c7a885ea6027f708e16298ab7d90d25064be7c53'),
+)
+
 
 def validate_identity(about, health):
     if not isinstance(about, dict) or not isinstance(health, dict):
@@ -74,11 +92,10 @@ def validate_identity(about, health):
     manifest = health.get('artifact_manifest', {})
     if not isinstance(manifest, dict):
         raise ValueError('engine_identity_mismatch')
-    if (about.get('revision') != REVISION or manifest.get('publication_main_sha') != REVISION
-        or manifest.get('binary_sha256') != BINARY or manifest.get('resources_sha256') != RESOURCES
-        or about.get('source_sha256') != 'f5180e5ecdf4ac914c303ff0eebc66c5ff01b1ff1cc0f6e8fb0b8e59c3818cec'
-        or manifest.get('source_sha') != 'c705e8304592c902205c13e4e28c9d7af974d365'
-        or health.get('engine_state') != 'qualified'):
+    identity = (about.get('revision'), about.get('source_sha256'),
+                manifest.get('publication_main_sha'), manifest.get('binary_sha256'),
+                manifest.get('resources_sha256'), manifest.get('source_sha'))
+    if identity not in QUALIFIED_IDENTITIES or health.get('engine_state') != 'qualified':
         raise ValueError('engine_identity_mismatch')
     return {'about': about, 'manifest': manifest}
 
@@ -347,11 +364,20 @@ class Pancake:
                 result['status'] = 'cancelled'
                 return result
             self.request('PUT', '/api/blobs/' + digest, content=model)
-            fields = {'library': json.dumps(self.resolver_selection(snapshot)), 'files': json.dumps([{'name': filename, 'sha256': digest}]),
-                      'force_planar': '1', 'output': 'gcode', 'filename': 'ad5x-link-' + identifier}
+            spec = {'library': self.resolver_selection(snapshot), 'files': [{'name': filename, 'sha256': digest}],
+                    'force_planar': True, 'output': 'gcode', 'filename': 'ad5x-link-' + identifier}
+            # validate_snapshot has already matched the entire pinned identity.
+            # 0.5.8 accepts multipart fields; 0.5.11 createJob requires typed JSON.
             marker.write_bytes(canonical({'id': None, 'key': 'ad5x-link-' + identifier}))
-            job = json.loads(self.request('POST', '/api/jobs', files={k: (None, v) for k, v in fields.items()},
-                            headers={'Idempotency-Key': 'ad5x-link-' + identifier}))
+            headers = {'Idempotency-Key': 'ad5x-link-' + identifier}
+            if snapshot['engine']['about']['revision'] == REVISION:
+                fields = {key: json.dumps(value) if key in ('library', 'files') else
+                          '1' if key == 'force_planar' else value for key, value in spec.items()}
+                raw_job = self.request('POST', '/api/jobs',
+                                       files={key: (None, value) for key, value in fields.items()}, headers=headers)
+            else:
+                raw_job = self.request('POST', '/api/jobs', json=spec, headers=headers)
+            job = json.loads(raw_job)
             remote = job['id']
             if not isinstance(remote, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,100}', remote):
                 raise ValueError('invalid_remote_job_id')
