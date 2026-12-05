@@ -58,6 +58,9 @@ def main(image):
             assert error.code == 401
         before = json.loads(get('/api/v1/projects', True))
         docker('restart', name)
+        restarted_binding = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Ports}}', name))
+        print(json.dumps({'initial_ports': binding, 'restarted_ports': restarted_binding}))
+        base = 'http://127.0.0.1:' + restarted_binding['8080/tcp'][0]['HostPort']
         after = None
         for attempt in range(60):
             try:
