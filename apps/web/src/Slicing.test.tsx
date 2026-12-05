@@ -66,11 +66,36 @@ it.each([
  expect(screen.getByText('Your toolpath appears here')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Start print'})).toBeDisabled();
  expect(calls.filter(c=>c.url.endsWith('/projects/project/slices'))).toHaveLength(1);
 });
-it('downloads the completed artifact through authenticated session requests and revokes its object URL',async()=>{
- const calls=fixture();const create=vi.fn(()=> 'blob:test-artifact'),revoke=vi.fn();const RealURL=URL;vi.stubGlobal('URL',class extends RealURL{static createObjectURL=create;static revokeObjectURL=revoke;});
- const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+it.each([
+ {type:'text/x-gcode',bytes:new TextEncoder().encode('; unqualified café\nG1 X5 E0.2\n')},
+ {type:'application/octet-stream',bytes:new Uint8Array([0,10,13,127,128,255])},
+])('downloads the exact $type artifact bytes through authenticated session requests and revokes its object URL',async({type,bytes})=>{
+ const calls=fixture();const real=fetch;
+ vi.stubGlobal('fetch',vi.fn(async(url,options)=>{
+  if(String(url).endsWith('/slices/slice/artifact')){calls.push({url:String(url),options});return new Response(bytes,{headers:{'Content-Type':type}});}
+  return real(url,options);
+ }));
+ const create=vi.fn<(blob:Blob)=>string>(()=> 'blob:test-artifact'),revoke=vi.fn();const RealURL=URL;vi.stubGlobal('URL',class extends RealURL{static createObjectURL=create;static revokeObjectURL=revoke;});
+ const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){
+  expect(this.href).toBe('blob:test-artifact');expect(this.download).toBe('unqualified-slice-slice.gcode');expect(this.isConnected).toBe(true);
+ });
+ try{
  const user=userEvent.setup();render(<Slicing token="session" project={project}/>);await select(user);await user.click(screen.getByRole('button',{name:'Capture profile snapshot'}));await screen.findByText('Snapshot: '+'a'.repeat(64));await user.click(screen.getByRole('button',{name:'Slice model'}));await screen.findByRole('img',{name:'Actual linear extrusion toolpaths'});
- await user.click(screen.getByRole('button',{name:'Download G-code (unqualified)'}));await waitFor(()=>expect(revoke).toHaveBeenCalledWith('blob:test-artifact'));expect(create).toHaveBeenCalledWith(expect.any(Blob));expect(click).toHaveBeenCalledOnce();expect(calls.some(c=>c.url.endsWith('/slices/slice/artifact'))).toBe(true);click.mockRestore();
+ await user.click(screen.getByRole('button',{name:'Download G-code (unqualified)'}));await waitFor(()=>expect(revoke).toHaveBeenCalledWith('blob:test-artifact'));
+ expect(create).toHaveBeenCalledOnce();expect(create.mock.calls[0]).toHaveLength(1);
+ // Node's Response.blob() and jsdom's Blob can have different constructors.
+ // Check the actual payload, not realm-dependent instanceof identity.
+ const [blob]=create.mock.calls[0];expect(blob.type).toBe(type);expect(blob.size).toBe(bytes.byteLength);
+ // jsdom Blob lacks arrayBuffer(); FileReader covers that implementation.
+ const buffer=typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():await new Promise<ArrayBuffer>((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(reader.result as ArrayBuffer);reader.onerror=()=>reject(reader.error);reader.readAsArrayBuffer(blob);
+ });
+ expect(Array.from(new Uint8Array(buffer))).toEqual(Array.from(bytes));
+ expect(click).toHaveBeenCalledOnce();expect(revoke).toHaveBeenCalledOnce();expect(document.querySelector('a[download]')).toBeNull();
+ const downloads=calls.filter(c=>c.url.endsWith('/slices/slice/artifact'));expect(downloads).toHaveLength(1);
+ expect(new Headers(downloads[0].options?.headers).get('Authorization')).toBe('Bearer session');
+ expect(screen.getByRole('button',{name:'Start print'})).toBeDisabled();
+ }finally{click.mockRestore();}
 });
 it('disables unsupported native blob downloads with an explicit save-flow limitation',async()=>{
  const calls=fixture();Object.defineProperty(window,'Ad5xNative',{value:{request:vi.fn()},configurable:true});
